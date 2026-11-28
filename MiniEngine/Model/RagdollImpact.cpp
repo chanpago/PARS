@@ -279,8 +279,8 @@ namespace PARS
         constexpr uint32_t releaseSteps = 3;
         const bool wasHolding = IsHoldingWound();
         const float distance = (palm.p - target.p).magnitude();
-        const bool atContact = PalmFitsWound(palm, target, lockDistance);
-        if ((!canHold && !canAssist) || (wasHolding && !PalmFitsWound(palm, target, holdDistance)))
+        // 이미 짚은 손은 접촉점이 멀어질 때 이탈로 판단하고, 기울기는 회전 구동기로 보정한다.
+        if ((!canHold && !canAssist) || (wasHolding && distance > holdDistance))
         {
             if (!wasHolding || weight < 1.0f)
             {
@@ -327,8 +327,8 @@ namespace PARS
         {
             m_WoundGrip->setDrive(PxD6Drive::eSWING, swingDrive);
         }
-        // 실제 손바닥의 거리와 면 방향이 함께 맞아야 위치를 고정한다.
-        const bool holding = weight >= 1.0f && (wasHolding || (canHold && atContact));
+        // 처음 짚을 때는 실제 손바닥의 거리와 면 방향이 모두 맞아야 한다.
+        const bool holding = weight >= 1.0f && (wasHolding || (canHold && PalmFitsWound(palm, target, lockDistance)));
         if (holding != wasHolding)
         {
             if (!holding)
