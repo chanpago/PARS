@@ -133,7 +133,7 @@ namespace PARS
     }
 
     Quaternion ClampArticulationDriveTarget(const PhysicsConstraint& joint, Quaternion rotation,
-        std::array<bool, 4>* limitedAxes)
+        std::array<bool, 4>* limitedAxes, float allowedSwingYSign)
     {
         XMFLOAT3 position;
         XMStoreFloat3(&position, JointRotationVector(rotation));
@@ -151,6 +151,10 @@ namespace PARS
             {
                 values[axis] = Clamp(values[axis], lower[axis], upper[axis]);
             }
+        }
+        if (values[1] * allowedSwingYSign < 0.0f)
+        {
+            values[1] = 0.0f;
         }
         if (limitedAxes)
         {
@@ -191,7 +195,7 @@ namespace PARS
     }
 
     Quaternion ClampD6DriveTarget(const PhysicsConstraint& joint, Quaternion rotation,
-        std::array<bool, 4>* limitedAxes)
+        std::array<bool, 4>* limitedAxes, float allowedSwingYSign)
     {
         Quaternion q = Normalize(rotation);
         XMFLOAT4 v;
@@ -230,6 +234,10 @@ namespace PARS
         else if (joint.swingY == PhysicsJointMotion::Limited)
         {
             y = std::max(-joint.swingYLimit, std::min(joint.swingYLimit, y));
+        }
+        if (y * allowedSwingYSign < 0.0f)
+        {
+            y = 0.0f;
         }
         if (joint.swingZ == PhysicsJointMotion::Locked)
         {

@@ -281,6 +281,7 @@ void SkeletalMeshComponent::ApplyImpactHandReach(const PhysicsWorld& physics, co
     goal.hitNode = m_Ragdoll.GetBoneNodes()[m_ImpactHandReach.body];
     goal.selection = m_ImpactHandReach.selection;
     goal.hand = m_ImpactHandReach.hand;
+    goal.briefReach = woundJoint < 0;
     if (woundJoint >= 0)
     {
         goal.history = &m_ImpactHandReach.armHistory;
@@ -366,17 +367,19 @@ void SkeletalMeshComponent::ApplyImpactHandReach(const PhysicsWorld& physics, co
             const float held = static_cast<float>((step - supportStart) * PhysicsWorld::FixedDeltaTime);
             goal.supportApproach = PxClamp((held - .10f) / ImpactPalmGoal::ReachTime, 0.0f, 1.0f);
         }
-        goal.limitJointRotation = [this](int index, const PxQuat& raw) -> PxQuat
-        {
-            const PhysicsConstraint& joint = m_PhysicsAsset->constraints[index];
-            const Quaternion rotation(DirectX::XMVectorSet(raw.x, raw.y, raw.z, raw.w));
-            const Quaternion limited = m_Ragdoll.UsesArticulation() ?
-                ClampArticulationDriveTarget(joint, rotation) : ClampD6DriveTarget(joint, rotation);
-            DirectX::XMFLOAT4 value;
-            DirectX::XMStoreFloat4(&value, limited);
-            return PxQuat(value.x, value.y, value.z, value.w);
-        };
     }
+    const FallArmSetup& leftArm = arms[0].setup;
+    goal.limitJointRotation = [this, &leftArm](int index, const PxQuat& raw) -> PxQuat
+    {
+        const PhysicsConstraint& joint = m_PhysicsAsset->constraints[index];
+        const float swingYSign = index == leftArm.armJoints[0].index ? leftArm.forwardSwingYSign : 0.0f;
+        const Quaternion rotation(DirectX::XMVectorSet(raw.x, raw.y, raw.z, raw.w));
+        const Quaternion limited = m_Ragdoll.UsesArticulation() ?
+            ClampArticulationDriveTarget(joint, rotation, nullptr, swingYSign) : ClampD6DriveTarget(joint, rotation, nullptr, swingYSign);
+        DirectX::XMFLOAT4 value;
+        DirectX::XMStoreFloat4(&value, limited);
+        return PxQuat(value.x, value.y, value.z, value.w);
+    };
     if (!ApplyImpactPalmTarget(goal, arms, m_PhysicsSkeleton.parents, frames, corrected))
     {
         if (woundJoint >= 0)
@@ -541,6 +544,17 @@ void SkeletalMeshComponent::InitializeFallArms()
         setup.lowerLength = (wrist.p - elbow.p).magnitude();
         setup.forwardInAnchor = anchor.q.rotateInv(forward);
         setup.rightInAnchor = anchor.q.rotateInv(right);
+        if (side == 0)
+        {
+            // 양의 Y 회전이 팔꿈치를 움직이는 방향을 기준 자세에서 캐릭터 정면과 비교한다.
+            const PxVec3 swingAxis = (anchor.q * setup.armJoints[0].inParentBone.q).getBasisVector1();
+            const PxVec3 upperArm = (elbow.p - shoulder.p).getNormalized();
+            const float forwardSweep = swingAxis.cross(upperArm).dot(forward);
+            if (PxAbs(forwardSweep) > 1e-4f)
+            {
+                setup.forwardSwingYSign = forwardSweep > 0.0f ? 1.0f : -1.0f;
+            }
+        }
         PxVec3 fingers = ToFrame(referenceWorld[middle]).p - wrist.p;
         PxVec3 radial = ToFrame(referenceWorld[index]).p - ToFrame(referenceWorld[pinky]).p;
         if (fingers.normalize() < 1e-6f || radial.normalize() < 1e-6f)

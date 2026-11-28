@@ -43,6 +43,8 @@ namespace PARS
         std::array<FallArmJoint, 3> armJoints;
         float upperLength = 0;
         float lowerLength = 0;
+        // 기준 자세에서 팔꿈치를 몸 앞으로 보내는 위팔 관절의 Y 스윙 부호다. 0이면 양방향을 쓴다.
+        float forwardSwingYSign = 0.0f;
         int anchorNode = -1;
         int clavicleNode = -1;
         int shoulderNode = -1;
@@ -150,6 +152,7 @@ namespace PARS
         int hitNode = -1;
         int hand = -1;
         WoundHandSelection selection;
+        bool briefReach = false;
     };
 
     inline bool PalmFitsWound(const physx::PxTransform& palm, const physx::PxTransform& target, float maxDistance)

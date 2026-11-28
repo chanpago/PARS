@@ -109,7 +109,7 @@ namespace
         const std::vector<int32_t>& parents, const std::vector<PxTransform>& source, PxTransform& clavicle)
     {
         const FallArmSetup& setup = arm.setup;
-        if (!goal.limitJointRotation || !std::isfinite(goal.clavicleReachFraction) || goal.clavicleReachFraction <= 0 ||
+        if (goal.briefReach || !goal.limitJointRotation || !std::isfinite(goal.clavicleReachFraction) || goal.clavicleReachFraction <= 0 ||
             setup.clavicleJoint.index < 0 || setup.anchorNode != setup.clavicleNode || !Ancestor(parents, setup.chestNode, setup.clavicleNode) ||
             !arm.actualChest.isSane())
         {
@@ -187,6 +187,12 @@ namespace
         {
             solve.referenceBend = *previousElbow - solve.hip.p;
         }
+        if (setup.forwardSwingYSign != 0.0f)
+        {
+            // 뒤를 향한 팔꿈치 힌트는 앞쪽으로 반사해 허용된 쪽에서 해를 찾는다.
+            const float rearward = PxMax(0.0f, -solve.referenceBend.dot(forward));
+            solve.referenceBend += forward * (2.0f * rearward);
+        }
         const LegIKResult result = SolveTwoBoneIK(solve);
         if (!result.valid)
         {
@@ -194,10 +200,12 @@ namespace
         }
         reach.reachLimited = result.reachLimited;
         reach.bones = {result.hip, result.knee, result.ankle};
-        if (goal.limitJointRotation)
+        if (goal.limitJointRotation && (!goal.briefReach || setup.forwardSwingYSign != 0.0f))
         {
             const PxTransform anchor = armToPhysical * source[setup.anchorNode];
-            for (size_t link = 0; link < reach.bones.size(); ++link)
+            const PxTransform upperArm = reach.bones[0];
+            const size_t jointCount = goal.briefReach ? 1 : reach.bones.size();
+            for (size_t link = 0; link < jointCount; ++link)
             {
                 const FallArmJoint& joint = setup.armJoints[link];
                 const PxTransform& parent = link == 0 ? anchor : reach.bones[link - 1];
@@ -205,6 +213,13 @@ namespace
                 {
                     return false;
                 }
+            }
+            if (goal.briefReach)
+            {
+                // 짧은 피격 동작에서는 위팔만 제한하고 아래팔과 손의 로컬 자세를 보존한다.
+                const PxTransform correction = reach.bones[0] * upperArm.getInverse();
+                reach.bones[1] = correction * reach.bones[1];
+                reach.bones[2] = correction * reach.bones[2];
             }
         }
         return true;
@@ -843,7 +858,7 @@ namespace
         const FallArmSetup& setup = arm.setup;
         std::vector<PxTransform> source = pose;
         std::vector<bool> assisted(pose.size(), false);
-        if (injuredArm)
+        if (injuredArm && !goal.briefReach)
         {
             ApplyWoundPosture(goal, *injuredArm, setup, parents, pose, source, assisted);
         }
@@ -852,7 +867,7 @@ namespace
         {
             return false;
         }
-        const bool hasLimits = goal.limitJointRotation &&
+        const bool hasLimits = !goal.briefReach && goal.limitJointRotation &&
             std::all_of(setup.armJoints.begin(), setup.armJoints.end(), [](const FallArmJoint& joint) -> bool
             {
                 return joint.index >= 0;
@@ -910,6 +925,15 @@ namespace
             {
                 const PxTransform targetLocal = desired[parent].getInverse() * desired[node];
                 pose[node] = pose[parent] * PxTransform(local.p, BlendRotation(local.q, targetLocal.q, weight));
+                if (static_cast<int>(node) == setup.shoulderNode && setup.forwardSwingYSign != 0.0f && weight < 1.0f && goal.limitJointRotation)
+                {
+                    // 접근과 해제 중에도 원본 애니메이션과 섞인 위팔이 뒤쪽 Y 범위로 돌아가지 않게 한다.
+                    PxTransform limited;
+                    if (LimitJointPose(goal, setup.armJoints[0], pose[setup.anchorNode], pose[node].q, limited))
+                    {
+                        pose[node].q = limited.q;
+                    }
+                }
                 if (!assisted[node])
                 {
                     targets.correctedNodes.push_back(static_cast<int>(node));
