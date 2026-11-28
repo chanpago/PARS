@@ -5,9 +5,16 @@
 #include "../../Core/GameFramework/CharacterMovementComponent.h"
 #include "../Components/SkeletalMeshComponent.h"
 #include "../Components/CharacterImpactComponent.h"
+#include <cstdint>
 
 namespace PARS
 {
+    enum class CharacterLifeState : std::uint8_t
+    {
+        Alive,
+        Dying
+    };
+
     class Character : public Pawn
     {
     public:
@@ -46,6 +53,16 @@ namespace PARS
             return m_Mesh->IsRagdoll();
         }
         bool CanControlMovement() const;
+        CharacterLifeState GetLifeState() const
+        {
+            return m_LifeState;
+        }
+
+    protected:
+        void SetLifeState(CharacterLifeState state)
+        {
+            m_LifeState = state;
+        }
 
     private:
         CapsuleComponent* m_Capsule;
@@ -54,5 +71,6 @@ namespace PARS
         CharacterImpactComponent* m_Impact;
         bool m_MovementWasEnabled = true;
         bool m_CapsuleWasEnabled = true;
+        CharacterLifeState m_LifeState = CharacterLifeState::Alive;
     };
 }

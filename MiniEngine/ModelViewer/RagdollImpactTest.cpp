@@ -166,6 +166,7 @@ public:
         m_Health = MaximumDummyHealth;
         m_LastHitBone.clear();
         m_LastDamage = 0;
+        SetLifeState(CharacterLifeState::Alive);
     }
 
 private:
@@ -200,6 +201,10 @@ private:
                 m_Health = (std::max)(0, m_Health - body.arrowDamage);
                 m_LastHitBone = body.bone;
                 m_LastDamage = body.arrowDamage;
+                if (m_Health == 0 && GetLifeState() == CharacterLifeState::Alive)
+                {
+                    SetLifeState(CharacterLifeState::Dying);
+                }
             }
             shot.hitProcessed = true;
         }
@@ -999,7 +1004,8 @@ void RagdollImpactTest::DrawUI(Character* player)
             if (dummy)
             {
                 const SkeletalMeshComponent& mesh = dummy->GetMesh();
-                ImGui::Text(u8"더미 체력  %d / %d", dummy->GetHealth(), MaximumDummyHealth);
+                ImGui::Text(u8"더미 체력  %d / %d  (%s)", dummy->GetHealth(), MaximumDummyHealth,
+                    dummy->GetLifeState() == CharacterLifeState::Dying ? "Dying" : "Alive");
                 if (!dummy->GetLastHitBone().empty())
                 {
                     ImGui::Text(u8"최근 명중  %s   피해 %d", dummy->GetLastHitBone().c_str(), dummy->GetLastDamage());
