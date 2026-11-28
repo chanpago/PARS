@@ -284,6 +284,7 @@ void SkeletalMeshComponent::ApplyImpactHandReach(const PhysicsWorld& physics, co
     if (woundJoint >= 0)
     {
         goal.history = &m_ImpactHandReach.armHistory;
+        goal.supportHistory = &m_ImpactHandReach.supportHistory;
         goal.clavicleReachFraction = .27f;
         bool allowSupport = m_PhysicsAsset->bodies[m_ImpactHandReach.body].isCriticalWound;
         const FootSupportSnapshot& support = m_FootSupport.GetSnapshot();
@@ -364,7 +365,6 @@ void SkeletalMeshComponent::ApplyImpactHandReach(const PhysicsWorld& physics, co
         {
             const float held = static_cast<float>((step - supportStart) * PhysicsWorld::FixedDeltaTime);
             goal.supportApproach = PxClamp((held - .10f) / ImpactPalmGoal::ReachTime, 0.0f, 1.0f);
-            goal.supportHistory = &m_ImpactHandReach.supportHistory;
         }
         goal.limitJointRotation = [this](int index, const PxQuat& raw) -> PxQuat
         {
@@ -381,6 +381,8 @@ void SkeletalMeshComponent::ApplyImpactHandReach(const PhysicsWorld& physics, co
     {
         if (woundJoint >= 0)
         {
+            m_ImpactHandReach.armHistory.hand = -1;
+            m_ImpactHandReach.supportHistory.hand = -1;
             m_Ragdoll.ReleaseWoundGrip();
             m_Ragdoll.SetArmDriveScales({1.0f, 1.0f});
         }

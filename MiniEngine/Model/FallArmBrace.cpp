@@ -14,6 +14,7 @@ namespace
     constexpr float PalmSurfaceOffset = .006f;
     constexpr float WoundPoseTolerance = .02f;
     constexpr float WoundClearance = .01f;
+    constexpr float WoundSurfaceTolerance = .001f;
 
     struct ArmReachPose
     {
@@ -150,7 +151,8 @@ namespace
     }
 
     bool SolveArmReach(const FallArmSample& arm, int side, const ImpactPalmGoal& goal, const PxTransform& palm,
-        const std::vector<int32_t>& parents, const std::vector<PxTransform>& source, ArmReachPose& reach)
+        const std::vector<int32_t>& parents, const std::vector<PxTransform>& source, ArmReachPose& reach,
+        const PxVec3* previousElbow = nullptr)
     {
         const FallArmSetup& setup = arm.setup;
         reach.toPhysical = arm.actualAnchor * source[setup.anchorNode].getInverse();
@@ -181,6 +183,10 @@ namespace
         // 등 뒤에서 같은 손의 손바닥이 몸으로 향하도록 팔꿈치를 뒤쪽으로 굽힌다.
         solve.referenceBend = goal.selection.onBack && side == goal.selection.hand ?
             right * (sign * .65f) - forward * 1.2f - up * .3f : right * sign - forward * .25f - up * .4f;
+        if (previousElbow)
+        {
+            solve.referenceBend = *previousElbow - solve.hip.p;
+        }
         const LegIKResult result = SolveTwoBoneIK(solve);
         if (!result.valid)
         {
@@ -204,22 +210,50 @@ namespace
         return true;
     }
 
-    float HandSurfaceGap(const FallArmHandShape& shape, const PxTransform& hand, const PxVec3& point, const PxVec3& normal)
+    float WoundSurfaceGap(const FallArmHandShape& shape, const PxTransform& hand, const PxVec3& point, const PxVec3& normal)
     {
         const PxTransform body = hand * shape.inBone;
+        // 접평면은 상처 둘레의 손 형상에만 적용한다.
+        const float nearWound = shape.halfExtents.magnitude() + shape.radius + WoundClearance;
+        if ((body.p - point).magnitudeSquared() > nearWound * nearWound)
+        {
+            return WoundClearance;
+        }
         return (body.p - point).dot(normal) - shape.GetHalfExtent(body.q.rotateInv(normal));
     }
 
     using ArmRotations = std::array<PxQuat, 3>;
     using PalmError = std::array<float, 6>;
 
-    PxTransform EvaluateArm(const FallArmSetup& setup, const PxTransform& clavicle, const ArmRotations& rotations)
+    PxQuat ArmJointRotation(const FallArmJoint& joint, const PxTransform& parent, const PxTransform& child)
+    {
+        return ((parent * joint.inParentBone).q.getConjugate() * child.q * joint.inChildBone.q).getNormalized();
+    }
+
+    ArmRotations ReadArmRotations(const FallArmSample& arm, const ArmReachPose& pose)
+    {
+        ArmRotations rotations;
+        PxTransform parent = pose.usesClavicle ? pose.toPhysical * pose.clavicle : arm.actualAnchor;
+        for (size_t link = 0; link < rotations.size(); ++link)
+        {
+            rotations[link] = ArmJointRotation(arm.setup.armJoints[link], parent, pose.bones[link]);
+            parent = pose.bones[link];
+        }
+        return rotations;
+    }
+
+    PxTransform EvaluateArm(const FallArmSetup& setup, const PxTransform& clavicle, const ArmRotations& rotations,
+        std::array<PxTransform, 3>* bones = nullptr)
     {
         PxTransform bone = clavicle;
         for (size_t link = 0; link < rotations.size(); ++link)
         {
             const FallArmJoint& joint = setup.armJoints[link];
             bone = bone * joint.inParentBone * PxTransform(rotations[link]) * joint.inChildBone.getInverse();
+            if (bones)
+            {
+                (*bones)[link] = bone;
+            }
         }
         return bone * setup.palmInHand;
     }
@@ -296,37 +330,44 @@ namespace
     }
 
     void RefineContact(const FallArmSetup& setup, const ImpactPalmGoal& goal, const PxTransform& anchor,
-        const PxTransform& target, float normalWeight, ArmRotations& angles)
+        const PxTransform& target, float normalWeight, ArmRotations& angles, float tolerance = WoundPoseTolerance)
     {
         PxTransform pose = EvaluateArm(setup, anchor, angles);
         float damping = .0002f;
-        for (int iteration = 0; iteration < 4; ++iteration)
+        for (int iteration = 0; iteration < 12; ++iteration)
         {
             const PalmError error = MeasureError(pose, target, normalWeight);
             const float previousCost = Cost(error);
-            if (PalmFitsWound(pose, target, WoundPoseTolerance))
+            if (PalmFitsWound(pose, target, tolerance))
             {
                 break;
             }
-            // PA 제한을 지난 양방향 미분으로 잠긴 축과 관절 끝 범위를 반영한다.
+            // 한 관절의 변화는 그 피벗 아래의 손 전체를 회전시킨다. 양쪽 PA 제한을 거친 차분만 구한다.
             float jacobian[6][9]{};
             constexpr float step = .004f;
-            for (int column = 0; column < 9; ++column)
+            PxTransform parent = anchor;
+            for (size_t link = 0; link < angles.size(); ++link)
             {
-                const int link = column / 3;
-                const int axis = column % 3;
-                PxVec3 delta(0);
-                delta[axis] = step;
-                ArmRotations plus = angles;
-                ArmRotations minus = angles;
-                plus[link] = UpdateRotation(setup.armJoints[link], goal, angles[link], delta);
-                minus[link] = UpdateRotation(setup.armJoints[link], goal, angles[link], -delta);
-                const PalmError raised = MeasureError(EvaluateArm(setup, anchor, plus), target, normalWeight);
-                const PalmError lowered = MeasureError(EvaluateArm(setup, anchor, minus), target, normalWeight);
-                for (int row = 0; row < 6; ++row)
+                const FallArmJoint& joint = setup.armJoints[link];
+                const PxTransform pivot = parent * joint.inParentBone;
+                const PxTransform rotated = pivot * PxTransform(angles[link]);
+                const PxVec3 lever = rotated.transformInv(pose.p);
+                const PxVec3 normal = rotated.q.rotateInv(pose.q.getBasisVector1());
+                for (int axis = 0; axis < 3; ++axis)
                 {
-                    jacobian[row][column] = (raised[row] - lowered[row]) / (2.0f * step);
+                    PxVec3 delta(0);
+                    delta[axis] = step;
+                    const PxQuat plus = UpdateRotation(joint, goal, angles[link], delta);
+                    const PxQuat minus = UpdateRotation(joint, goal, angles[link], -delta);
+                    const PxVec3 positionChange = pivot.q.rotate(plus.rotate(lever) - minus.rotate(lever)) / (2.0f * step);
+                    const PxVec3 normalChange = pivot.q.rotate(plus.rotate(normal) - minus.rotate(normal)) * (normalWeight / (2.0f * step));
+                    for (int row = 0; row < 3; ++row)
+                    {
+                        jacobian[row][link * 3 + axis] = positionChange[row];
+                        jacobian[row + 3][link * 3 + axis] = normalChange[row];
+                    }
                 }
+                parent = rotated * joint.inChildBone.getInverse();
             }
             float matrix[6][7]{};
             for (int row = 0; row < 6; ++row)
@@ -390,52 +431,215 @@ namespace
         }
     }
 
-    void RefineWoundArm(const FallArmSample& arm, int side, const ImpactPalmGoal& goal, const PxTransform& palm, ArmReachPose& reach)
+    struct WoundPoseSelection
+    {
+    private:
+        enum class Quality
+        {
+            None,
+            Penetrating,
+            Approaching,
+            Touching
+        };
+
+    public:
+        WoundPoseSelection(const FallArmSample& arm, const ImpactPalmGoal& goal, const PxTransform& palm,
+            const PxVec3* previousElbow, ArmReachPose& best)
+            : m_Arm(arm), m_Goal(goal), m_Palm(palm), m_PreviousElbow(previousElbow), m_Best(best)
+        {
+            const float distance = (arm.actualHand.transform(arm.setup.palmInHand.p) - palm.p).magnitude();
+            m_NormalWeight = .025f + .085f * PxClamp((.25f - distance) / .20f, 0.0f, 1.0f);
+        }
+
+    public:
+        void TryAnalyticPose(const ArmReachPose& pose)
+        {
+            TryPose(pose, ReadArmRotations(m_Arm, pose));
+        }
+
+        void TryTransition(const std::vector<PxTransform>& source)
+        {
+            if (!HasContact() || !m_PreviousElbow ||
+                (m_Best.bones[1].p - *m_PreviousElbow).magnitudeSquared() <= WoundPoseTolerance * WoundPoseTolerance)
+            {
+                return;
+            }
+            // 멀리 떨어진 해로 바뀌기 전에 그 사이에서도 손바닥을 붙일 수 있는지 확인한다.
+            const ArmReachPose selected = m_Best;
+            const ArmRotations end = ReadArmRotations(m_Arm, selected);
+            const WoundArmHistory& start = *m_Goal.history;
+            const FallArmSetup& setup = m_Arm.setup;
+            for (float fraction : {.25f, .5f, .75f})
+            {
+                ArmReachPose between = selected;
+                if (selected.usesClavicle && start.usesClavicle)
+                {
+                    const FallArmJoint& joint = setup.clavicleJoint;
+                    const PxTransform& chest = source[setup.chestNode];
+                    const PxQuat target = ArmJointRotation(joint, chest, selected.clavicle);
+                    const PxQuat rotation = m_Goal.limitJointRotation(joint.index, BlendRotation(start.clavicleRotation, target, fraction));
+                    between.clavicle = chest * joint.inParentBone * PxTransform(rotation) * joint.inChildBone.getInverse();
+                }
+                ArmRotations rotations;
+                for (size_t link = 0; link < rotations.size(); ++link)
+                {
+                    const PxQuat rotation = BlendRotation(start.rotations[link], end[link], fraction);
+                    rotations[link] = m_Goal.limitJointRotation(setup.armJoints[link].index, rotation);
+                }
+                TryPose(between, rotations);
+            }
+        }
+
+        void TryPose(ArmReachPose candidate, ArmRotations rotations)
+        {
+            const FallArmSetup& setup = m_Arm.setup;
+            const PxTransform anchor = candidate.usesClavicle ? candidate.toPhysical * candidate.clavicle : m_Arm.actualAnchor;
+            PxTransform hand = EvaluateArm(setup, anchor, rotations, &candidate.bones);
+            Consider(candidate, hand);
+            if (!PalmFitsWound(hand, m_Palm, WoundPoseTolerance))
+            {
+                RefineContact(setup, m_Goal, anchor, m_Palm, m_NormalWeight, rotations);
+                hand = EvaluateArm(setup, anchor, rotations, &candidate.bones);
+                Consider(candidate, hand);
+            }
+
+            const PxVec3 normal = m_Palm.q.getBasisVector1();
+            const float gap = WoundSurfaceGap(setup.handShape, candidate.bones.back(), m_Goal.point, normal);
+            if (gap < WoundClearance && (gap < 0.0f || !PalmFitsWound(hand, m_Palm, WoundPoseTolerance)))
+            {
+                // 선택 중인 자세에서 표면 밖으로 필요한 만큼만 물리고 같은 기준으로 다시 비교한다.
+                const PxTransform outside(hand.p + normal * (WoundClearance - gap), hand.q);
+                const ArmRotations beforeBackoff = rotations;
+                RefineContact(setup, m_Goal, anchor, outside, m_NormalWeight, rotations, WoundSurfaceTolerance);
+                hand = EvaluateArm(setup, anchor, rotations, &candidate.bones);
+                Consider(candidate, hand);
+                const float outsideGap = WoundSurfaceGap(setup.handShape, candidate.bones.back(), m_Goal.point, normal);
+                if (gap < 0.0f && outsideGap > WoundSurfaceTolerance)
+                {
+                    // 여유 거리까지 전부 물리면 상처를 놓칠 수 있어, 손날이 막 빠져나온 자세도 확인한다.
+                    const float fraction = (WoundSurfaceTolerance - gap) / (outsideGap - gap);
+                    for (size_t link = 0; link < rotations.size(); ++link)
+                    {
+                        const PxQuat between = BlendRotation(beforeBackoff[link], rotations[link], fraction);
+                        rotations[link] = m_Goal.limitJointRotation(setup.armJoints[link].index, between);
+                    }
+                    hand = EvaluateArm(setup, anchor, rotations, &candidate.bones);
+                    Consider(candidate, hand);
+                }
+            }
+        }
+
+        void Consider(const ArmReachPose& candidate, const PxTransform& hand)
+        {
+            const float gap = WoundSurfaceGap(m_Arm.setup.handShape, candidate.bones.back(), m_Goal.point, m_Palm.q.getBasisVector1());
+            const bool fits = PalmFitsWound(hand, m_Palm, WoundPoseTolerance);
+            const Quality quality = gap < 0.0f ? Quality::Penetrating : (fits ? Quality::Touching : Quality::Approaching);
+            const float palmError = Cost(MeasureError(hand, m_Palm, m_NormalWeight));
+            const float elbowTravel = m_PreviousElbow ? (candidate.bones[1].p - *m_PreviousElbow).magnitudeSquared() : 0.0f;
+            const float backoff = PxMax(0.0f, WoundClearance - gap);
+            // 접촉을 만족하면 팔꿈치 이동을 먼저 비교한다. 접근 중에는 손이 목표를 향해 계속 전진할 수 있게 한다.
+            const float score = quality == Quality::Touching ? (m_PreviousElbow ? elbowTravel : palmError) :
+                palmError + backoff * backoff + .05f * elbowTravel;
+            if (quality > m_Quality || (quality == m_Quality && (score < m_Score || (score == m_Score && palmError < m_PalmError))))
+            {
+                m_Best = candidate;
+                m_Quality = quality;
+                m_Score = score;
+                m_PalmError = palmError;
+            }
+        }
+
+    public:
+        bool HasContact() const
+        {
+            return m_Quality == Quality::Touching;
+        }
+
+        bool KeepsElbowAtContact() const
+        {
+            return HasContact() && m_PreviousElbow && m_Score <= 1e-8f;
+        }
+
+    private:
+        const FallArmSample& m_Arm;
+        const ImpactPalmGoal& m_Goal;
+        const PxTransform& m_Palm;
+        const PxVec3* m_PreviousElbow;
+        ArmReachPose& m_Best;
+        float m_NormalWeight = 0.0f;
+        Quality m_Quality = Quality::None;
+        float m_Score = 0.0f;
+        float m_PalmError = 0.0f;
+    };
+
+    void RefineWoundArm(const FallArmSample& arm, int side, const ImpactPalmGoal& goal, const PxTransform& palm,
+        const std::vector<int32_t>& parents, const std::vector<PxTransform>& source, ArmReachPose& reach)
     {
         const FallArmSetup& setup = arm.setup;
-        const PxTransform anchor = reach.usesClavicle ? reach.toPhysical * reach.clavicle : arm.actualAnchor;
-        ArmRotations rotations;
-        PxTransform parent = anchor;
-        for (size_t link = 0; link < rotations.size(); ++link)
+        const ArmReachPose analytic = reach;
+        const bool hasChest = setup.chestNode >= 0 && arm.actualChest.isSane();
+        const int referenceNode = hasChest ? setup.chestNode : setup.anchorNode;
+        const bool hasHistory = goal.history && goal.history->hand == side && goal.history->referenceNode == referenceNode;
+        const PxVec3 previousElbow = hasHistory ?
+            (hasChest ? arm.actualChest : arm.actualAnchor).transform(goal.history->localElbow) : PxVec3(0);
+        WoundPoseSelection selection(arm, goal, palm, hasHistory ? &previousElbow : nullptr, reach);
+        if (hasHistory)
         {
-            const FallArmJoint& joint = setup.armJoints[link];
-            rotations[link] = ((parent * joint.inParentBone).q.getConjugate() * reach.bones[link].q * joint.inChildBone.q).getNormalized();
-            parent = reach.bones[link];
-        }
-        // 멀리서는 위치를 우선하고, 가까워지면 손바닥 면을 맞추는 오차의 비중을 높인다.
-        const float distance = (arm.actualHand.transform(setup.palmInHand.p) - palm.p).magnitude();
-        const float normalWeight = .025f + .085f * PxClamp((.25f - distance) / .20f, 0.0f, 1.0f);
-        PxTransform candidate = reach.bones.back() * setup.palmInHand;
-        if (goal.history && goal.history->hand == side)
-        {
-            ArmRotations previousRotations = goal.history->rotations;
-            for (size_t link = 0; link < previousRotations.size(); ++link)
+            ArmReachPose previous = analytic;
+            if (previous.usesClavicle && goal.history->usesClavicle)
             {
-                previousRotations[link] = goal.limitJointRotation(setup.armJoints[link].index, previousRotations[link]);
+                const FallArmJoint& joint = setup.clavicleJoint;
+                const PxQuat rotation = goal.limitJointRotation(joint.index, goal.history->clavicleRotation);
+                previous.clavicle = source[setup.chestNode] * joint.inParentBone * PxTransform(rotation) * joint.inChildBone.getInverse();
             }
-            const PxTransform previous = EvaluateArm(setup, anchor, previousRotations);
-            if (Cost(MeasureError(previous, palm, normalWeight)) <= Cost(MeasureError(candidate, palm, normalWeight)))
+            ArmRotations rotations = goal.history->rotations;
+            for (size_t link = 0; link < rotations.size(); ++link)
             {
-                rotations = previousRotations;
-                candidate = previous;
+                rotations[link] = goal.limitJointRotation(setup.armJoints[link].index, rotations[link]);
+            }
+            selection.TryPose(previous, rotations);
+            if (selection.KeepsElbowAtContact())
+            {
+                return;
+            }
+            ArmReachPose following;
+            if (SolveArmReach(arm, side, goal, palm, parents, source, following, &previousElbow))
+            {
+                selection.TryAnalyticPose(following);
             }
         }
-        if (!PalmFitsWound(candidate, palm, WoundPoseTolerance))
+        selection.TryAnalyticPose(analytic);
+
+        const PxVec3 shoulder = analytic.bones[0].p;
+        const PxVec3 wrist = (palm * setup.palmInHand.getInverse()).p;
+        PxVec3 axis = wrist - shoulder;
+        if (!selection.HasContact() && Normalize(axis))
         {
-            RefineContact(setup, goal, anchor, palm, normalWeight, rotations);
+            // 손목 위치를 유지하면서 팔꿈치가 축 양옆으로 나오는 자세도 관절 제한 안에서 비교한다.
+            const PxVec3 bend = (hasHistory ? previousElbow : analytic.bones[1].p) - shoulder;
+            for (float angle : {-PxPi * .25f, PxPi * .25f})
+            {
+                const PxVec3 elbow = shoulder + PxQuat(angle, axis).rotate(bend);
+                ArmReachPose swivel;
+                if (SolveArmReach(arm, side, goal, palm, parents, source, swivel, &elbow))
+                {
+                    selection.TryAnalyticPose(swivel);
+                }
+            }
         }
-        if (goal.history)
+        const PxVec3 normal = palm.q.getBasisVector1();
+        const float gap = WoundSurfaceGap(setup.handShape, analytic.bones.back(), goal.point, normal);
+        const PxTransform analyticPalm = analytic.bones.back() * setup.palmInHand;
+        if (gap < WoundClearance && (gap < 0.0f || !PalmFitsWound(analyticPalm, palm, WoundPoseTolerance)))
         {
-            goal.history->rotations = rotations;
-            goal.history->hand = side;
+            const PxTransform outside(analyticPalm.p + normal * (WoundClearance - gap), analyticPalm.q);
+            ArmReachPose backedOff;
+            if (SolveArmReach(arm, side, goal, outside, parents, source, backedOff))
+            {
+                selection.Consider(backedOff, backedOff.bones.back() * setup.palmInHand);
+            }
         }
-        parent = anchor;
-        for (size_t link = 0; link < rotations.size(); ++link)
-        {
-            const FallArmJoint& joint = setup.armJoints[link];
-            reach.bones[link] = parent * joint.inParentBone * PxTransform(rotations[link]) * joint.inChildBone.getInverse();
-            parent = reach.bones[link];
-        }
+        selection.TryTransition(source);
     }
 
     void TransformBranch(int root, const PxTransform& delta, const std::vector<int32_t>& parents,
@@ -653,40 +857,14 @@ namespace
             {
                 return joint.index >= 0;
             });
-        const ArmReachPose analyticReach = reach;
         if (hasLimits)
         {
-            RefineWoundArm(arm, side, goal, palm, reach);
-        }
-        const PxTransform projectedPalm = reach.bones.back() * setup.palmInHand;
-        const bool fitsContact = hasLimits && goal.approach >= 1.0f && PalmFitsWound(projectedPalm, contact, WoundPoseTolerance);
-        if (hasLimits && !fitsContact)
-        {
-            const FallArmHandShape& shape = setup.handShape;
-            const PxVec3 normal = contact.q.getBasisVector1();
-            const float gap = HandSurfaceGap(shape, reach.bones.back(), goal.point, normal);
-            const float nearWound = shape.halfExtents.magnitude() + shape.radius + WoundClearance;
-            const PxVec3 center = reach.bones.back().transform(shape.inBone.p);
-            if (gap < WoundClearance && (center - goal.point).magnitudeSquared() <= nearWound * nearWound)
-            {
-                // 손날이 상처에 눌리면 이미 가능한 손목 방향을 유지하며 손 형상 전체를 표면 밖으로 물린다.
-                const float analyticGap = HandSurfaceGap(shape, analyticReach.bones.back(), goal.point, normal);
-                const PxTransform permitted = analyticReach.bones.back() * setup.palmInHand;
-                const PxTransform outside(permitted.p + normal * PxMax(0.0f, WoundClearance - analyticGap), permitted.q);
-                ArmReachPose backedOff;
-                if (analyticGap > gap)
-                {
-                    reach = analyticReach;
-                }
-                if (analyticGap < WoundClearance && SolveArmReach(arm, side, goal, outside, parents, source, backedOff) &&
-                    HandSurfaceGap(shape, backedOff.bones.back(), goal.point, normal) > PxMax(gap, analyticGap))
-                {
-                    reach = backedOff;
-                }
-            }
+            RefineWoundArm(arm, side, goal, palm, parents, source, reach);
         }
 
         const PxTransform attainable = reach.bones.back() * setup.palmInHand;
+        const bool fitsContact = hasLimits && goal.approach >= 1.0f && PalmFitsWound(attainable, contact, WoundPoseTolerance) &&
+            WoundSurfaceGap(setup.handShape, reach.bones.back(), goal.point, contact.q.getBasisVector1()) >= 0.0f;
         const float reachError = (attainable.p - palm.p).magnitude();
         const bool canAssist = hasLimits && reachError <= .075f;
         // 보조손은 PA가 허용하는 최종 자세로 손등 부근에 닿을 수 있을 때만 참여한다.
@@ -747,7 +925,26 @@ namespace
             target.assistPalm.q = palm.q;
         }
         target.solvedPalm = (reach.toPhysical * pose[setup.handNode] * setup.palmInHand).p;
-        target.elbow = reach.bones[1].p;
+        target.elbow = reach.toPhysical.transform(pose[setup.elbowNode].p);
+        if (hasLimits && goal.history)
+        {
+            // 표면 보정, 보조손 채택 및 가중치 보간까지 끝난 실제 출력만 다음 프레임에 넘긴다.
+            WoundArmHistory& history = *goal.history;
+            const bool hasChest = setup.chestNode >= 0 && arm.actualChest.isSane();
+            history.hand = side;
+            history.referenceNode = hasChest ? setup.chestNode : setup.anchorNode;
+            history.localElbow = (hasChest ? arm.actualChest : arm.actualAnchor).transformInv(target.elbow);
+            history.usesClavicle = reach.usesClavicle;
+            if (reach.usesClavicle)
+            {
+                history.clavicleRotation = ArmJointRotation(setup.clavicleJoint, pose[setup.chestNode], pose[setup.clavicleNode]);
+            }
+            const std::array<int, 4> chain{setup.anchorNode, setup.shoulderNode, setup.elbowNode, setup.handNode};
+            for (size_t link = 0; link < history.rotations.size(); ++link)
+            {
+                history.rotations[link] = ArmJointRotation(setup.armJoints[link], pose[chain[link]], pose[chain[link + 1]]);
+            }
+        }
         target.weight = goal.weight;
         target.reachError = reachError;
         target.canAssistWoundReach = canAssist;
@@ -948,6 +1145,10 @@ bool PARS::ApplyImpactPalmTarget(ImpactPalmGoal& goal, const std::array<FallArmS
     if (goal.supportApproach > 0 && goal.supportApproach <= 1.0f && goal.limitJointRotation)
     {
         ApplySupportingPalm(goal, arms, parents, pose, targets);
+    }
+    if (goal.supportHistory && !targets.arms[1 - selected].applied)
+    {
+        goal.supportHistory->hand = -1;
     }
     return true;
 }

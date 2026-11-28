@@ -102,7 +102,12 @@ namespace PARS
     public:
         std::array<physx::PxQuat, 3> rotations{physx::PxQuat(physx::PxIdentity),
             physx::PxQuat(physx::PxIdentity), physx::PxQuat(physx::PxIdentity)};
+        physx::PxQuat clavicleRotation{physx::PxIdentity};
+        // 실제로 채택한 팔꿈치를 가슴 기준으로 저장하고, 가슴 본이 없으면 팔의 부모 본을 쓴다.
+        physx::PxVec3 localElbow{0};
+        int referenceNode = -1;
         int hand = -1;
+        bool usesClavicle = false;
     };
 
     struct ImpactPalmGoal

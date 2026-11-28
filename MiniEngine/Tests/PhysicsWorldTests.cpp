@@ -566,9 +566,32 @@ namespace
         Check(PARS::ApplyImpactPalmTarget(goal, arms, parents, pose, result) && result.arms[0].canDriveWoundGrip && history.hand == 0,
             "A reachable contact survives projection through non-identity joint frames");
         Check(!result.arms[1].applied, "An ordinary torso wound uses a single hand");
+        {
+            const PxTransform body(PxVec3(2, 1, -3), PxQuat(.8f, PxVec3(0, 1, 0)));
+            std::array<PARS::FallArmSample, 2> movedArms = arms;
+            for (PARS::FallArmSample& moved : movedArms)
+            {
+                moved.actualAnchor = body * moved.actualAnchor;
+                moved.actualChest = body * moved.actualChest;
+                moved.actualHand = body * moved.actualHand;
+            }
+            PARS::WoundArmHistory movedHistory = history;
+            PARS::ImpactPalmGoal movedGoal = goal;
+            movedGoal.history = &movedHistory;
+            movedGoal.point = body.transform(goal.point + PxVec3(.004f, 0, 0));
+            movedGoal.normal = body.q.rotate(goal.normal);
+            std::vector<PxTransform> movedPose = rest;
+            PARS::FallArmSnapshot movedResult;
+            Check(PARS::ApplyImpactPalmTarget(movedGoal, movedArms, parents, movedPose, movedResult) &&
+                movedResult.arms[0].canDriveWoundGrip &&
+                (movedResult.arms[0].elbow - body.transform(result.arms[0].elbow)).magnitude() < 1e-4f,
+                "A moving torso carries the previous elbow when that arm pose still fits the wound");
+        }
         const PxTransform leadingPose = pose[setup.handNode];
         arms[0].actualHand = leadingPose;
-        setup.handShape.radius = .025f;
+        // 손바닥 표면에서 손등까지 2.5cm인 구를 배치한다.
+        setup.handShape.radius = .0125f;
+        setup.handShape.inBone.p = setup.palmInHand.p + setup.palmInHand.q.getBasisVector1() * setup.handShape.radius;
         PARS::WoundArmHistory supportingHistory;
         PARS::ImpactPalmGoal critical = goal;
         critical.supportApproach = 1;
@@ -582,7 +605,7 @@ namespace
             "The second palm targets the collider back without displacing the first hand");
         critical.hitNode = arms[1].setup.handNode;
         pose = rest;
-        Check(PARS::ApplyImpactPalmTarget(critical, arms, parents, pose, result) && !result.arms[1].applied,
+        Check(PARS::ApplyImpactPalmTarget(critical, arms, parents, pose, result) && !result.arms[1].applied && supportingHistory.hand == -1,
             "A critically struck hand cannot support its own wound");
         critical.hitNode = goal.hitNode;
         critical.limitJointRotation = [](int joint, const PxQuat& rotation) -> PxQuat
@@ -594,6 +617,7 @@ namespace
             pose[arms[1].setup.handNode] == rest[arms[1].setup.handNode],
             "An unreachable supporting hand leaves the primary contact and idle arm intact");
         setup.handShape.radius = 0;
+        setup.handShape.inBone = PxTransform(PxIdentity);
         goal.limitJointRotation = [](int, const PxQuat&) -> PxQuat
         {
             return PxQuat(PxIdentity);
@@ -637,6 +661,15 @@ namespace
             setup.handShape.GetHalfExtent(handShape.q.rotateInv(goal.normal));
         Check(clearance > .001f && PxAbs(pose[setup.handNode].q.dot(pose[setup.elbowNode].q)) > .99999f,
             "The hand collider clears the surface instead of pressing its edge into the wound");
+        const std::array<int, 4> chain{setup.anchorNode, setup.shoulderNode, setup.elbowNode, setup.handNode};
+        for (size_t link = 0; link < history.rotations.size(); ++link)
+        {
+            const PARS::FallArmJoint& joint = setup.armJoints[link];
+            const PxQuat emitted = ((pose[chain[link]] * joint.inParentBone).q.getConjugate() *
+                pose[chain[link + 1]].q * joint.inChildBone.q).getNormalized();
+            Check(PxAbs(emitted.dot(history.rotations[link])) > .99999f,
+                "The next frame starts from the arm rotations actually emitted after surface clearance");
+        }
     }
 
     void TestWoundLegPosture()
