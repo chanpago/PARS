@@ -89,12 +89,8 @@ ImpactWarmupStep SkeletalMeshComponent::ImpactWarmup::PlanStep(const FootstepPol
     const PxVec3& velocity, bool secondStep) const
 {
     const float legLength = PxMin(legs[0].thighLength + legs[0].calfLength, legs[1].thighLength + legs[1].calfLength);
-    // 두 번째 걸음은 첫 착지 시점에 루트가 실제로 향하는 방향에서 시작한다.
-    const PxVec3 initialForward = componentRotation.rotate(PxVec3(0, 0, 1));
-    const PxVec3 characterForward = secondStep ? PxQuat(FirstLandingTurnFraction * turnYaw, PxVec3(0, 1, 0)).rotate(initialForward) :
-        initialForward;
     ImpactWarmupStep step = PlanImpactWarmupStep(hull, com, velocity, legLength * .22f,
-        static_cast<float>(PhysicsWorld::FixedDeltaTime), characterForward);
+        static_cast<float>(PhysicsWorld::FixedDeltaTime));
     // COM이 밀리는 방향으로 디디되, 회전한 발 배치에서도 원래 좌우 간격의 20%는 남긴다.
     const PxQuat stance = secondStep ? PxQuat(turnYaw, PxVec3(0, 1, 0)) * componentRotation : componentRotation;
     const float lateral = PxAbs(stance.rotateInv(step.stride).x);
@@ -104,27 +100,6 @@ ImpactWarmupStep SkeletalMeshComponent::ImpactWarmup::PlanStep(const FootstepPol
         step.stride *= (.4f * width) / lateral;
     }
     return step;
-}
-
-float SkeletalMeshComponent::ImpactWarmup::GetLandingSoleYaw(size_t stepIndex) const
-{
-    const size_t side = stepIndex == 0 ? firstFoot : 1u - firstFoot;
-    const PxTransform& sole = legs[side].targetSole;
-    const PxQuat landingTurn(turnYaw, PxVec3(0, 1, 0));
-    const PxVec3 startOffset = componentRotation.rotate(sole.p - turnPivotInComponent);
-    // 양발에 공통인 슬라이드는 제외한다. 두 번째 이동발은 첫 보폭만큼 뒤에서 출발한다.
-    PxVec3 displacement = landingTurn.rotate(startOffset) - startOffset + steps[0].stride;
-    if (stepIndex == 1)
-    {
-        displacement += steps[1].stride;
-    }
-    const PxVec3 turnedForward = (landingTurn * componentRotation * sole.q).rotate(PxVec3(0, 0, 1));
-    const PxVec3 forward = GetFootstepSoleForward(displacement, turnedForward, steps[stepIndex].strideHeadingWeight);
-    if (forward.isZero())
-    {
-        return turnYaw;
-    }
-    return turnYaw + std::atan2(turnedForward.cross(forward).y, turnedForward.dot(forward));
 }
 
 PxTransform SkeletalMeshComponent::ImpactWarmup::GetPelvisBrace(const PxQuat& rotation, float elapsed, float maximumLowering) const
@@ -298,7 +273,13 @@ bool SkeletalMeshComponent::BeginImpactWarmup(const std::vector<RagdollImpactRes
     const FootSupportSnapshot& sample = m_FootSupport.GetSnapshot();
     ImpactWarmup next;
     next.sourcePose = GetFinalPose();
-    if (!EvaluatePhysicsPose(m_PhysicsSkeleton, next.sourcePose, Matrix4(kIdentity), next.sourceBones, m_PhysicsError))
+    std::vector<GraphNode> idlePose;
+    std::vector<Matrix4> idleBones;
+    const bool playingIdle = currentClip == idleClip && !m_AnimInstance->IsBlending();
+    if ((!playingIdle && !m_AnimInstance->SampleAnimationPose(idleClip, 0, idlePose)) ||
+        !EvaluatePhysicsPose(m_PhysicsSkeleton, playingIdle ? m_AnimInstance->GetPose() : idlePose,
+            Matrix4(kIdentity), idleBones, m_PhysicsError) ||
+        !EvaluatePhysicsPose(m_PhysicsSkeleton, next.sourcePose, Matrix4(kIdentity), next.sourceBones, m_PhysicsError))
     {
         return false;
     }
@@ -411,13 +392,23 @@ bool SkeletalMeshComponent::BeginImpactWarmup(const std::vector<RagdollImpactRes
     // 두 발을 디딜 시간만큼 첫 충격의 회전을 인계한다. 발이 밀려나는 방향은 보폭에만 사용한다.
     next.turnYaw = PlanCapsuleImpactTurn(capsuleYawSpeed, 2.0f * next.steps[0].duration);
     const PxQuat landingTurn(next.turnYaw, PxVec3(0, 1, 0));
-    const PxQuat landingSoleTurn(next.GetLandingSoleYaw(0), PxVec3(0, 1, 0));
+    const PxVec3 forward(0, 0, 1);
+    const PxVec3 landingBodyForward = (landingTurn * next.componentRotation).rotate(forward);
     // 첫 착지를 미리 배치한다. 루트의 예상 평행이동은 COM과 양발에 공통이므로 함께 생략한다.
     FootstepPolygon nextCorners;
     nextCorners.reserve(8);
     for (size_t side = 0; side < sample.feet.size(); ++side)
     {
         const FootSoleSample& foot = sample.feet[side];
+        const TwoBoneIKInput& leg = next.legs[side];
+        const PxQuat idleSole = RigidFrame(idleBones[foot.leg.ankleNode]).q * leg.soleInBone.q;
+        const PxVec3 landingForward = GetStandingSoleForward(landingBodyForward, idleSole.rotate(forward));
+        PxVec3 startForward = (next.componentRotation * leg.targetSole.q).rotate(forward);
+        startForward.y = 0;
+        // 현재 발 자세에서 출발해 각 발의 Idle 발끝 방향으로 착지한다.
+        next.landingSoleYaw[side] = startForward.magnitudeSquared() > 1e-12f && !landingForward.isZero() ?
+            std::atan2(startForward.cross(landingForward).y, startForward.dot(landingForward)) : next.turnYaw;
+        const PxQuat landingSoleTurn(next.landingSoleYaw[side], PxVec3(0, 1, 0));
         const PxVec3 offset = side == next.firstFoot ? next.steps[0].stride : -next.steps[0].stride;
         const PxVec3 center = next.turnPivotWorld + soleOffsets[side];
         const PxVec3 turnedCenter = next.turnPivotWorld + landingTurn.rotate(soleOffsets[side]);
@@ -536,8 +527,8 @@ bool SkeletalMeshComponent::AdvanceImpactWarmup(float deltaTime)
     const uint32_t movingFoot = first ? warmup.firstFoot : 1u - warmup.firstFoot;
     // 발을 들어 올리는 동안 방향을 맞추고, 착지 후에는 같은 월드 방향을 지지발에 유지한다.
     const float liftProgress = PxMin(2.0f * t, 1.0f);
-    const float swingYaw = warmup.GetLandingSoleYaw(warmup.landings) * liftProgress * liftProgress * (3.0f - 2.0f * liftProgress);
-    const float supportYaw = first ? 0.0f : warmup.GetLandingSoleYaw(0);
+    const float swingYaw = warmup.landingSoleYaw[movingFoot] * liftProgress * liftProgress * (3.0f - 2.0f * liftProgress);
+    const float supportYaw = first ? 0.0f : warmup.landingSoleYaw[warmup.firstFoot];
     std::vector<int> nodes;
     std::vector<Matrix4> targets;
     nodes.reserve(7);
@@ -577,12 +568,13 @@ bool SkeletalMeshComponent::AdvanceImpactWarmup(float deltaTime)
             // 마지막 구간은 발밑으로 내려딛는다. 다음 물리 틱은 지면에 닿은 자세와 수평으로 멎은 발을 물려받는다.
             const PxTransform previous = RigidFrame(support.feet[side].soleWorld);
             const PxTransform component(pivot - componentRotation.rotate(warmup.turnPivotInComponent), componentRotation);
+            const PxTransform worldSole = component * leg.targetSole;
             const float probe = leg.calfLength * .5f;
             PxRaycastHit ground;
             PxTransform planted(PxIdentity);
             if (!physics.Raycast(previous.p + worldUp * probe, -worldUp * (2.0f * probe), ground, &character) ||
                 ground.normal.y < std::cos(PxPi * .25f) ||
-                !MakeFootSoleTarget(ground.position, ground.normal, component * leg.targetSole, planted))
+                !MakeFootSoleTarget(ground.position, ground.normal, worldSole, planted, worldSole.q.rotate(PxVec3(0, 0, 1))))
             {
                 return FinishImpactWarmup(false);
             }

@@ -586,7 +586,7 @@ namespace
         return input;
     }
 
-    void TestLandingHeadingFromComLine()
+    void TestStandingLandingHeading()
     {
         FootstepSettings settings;
         settings.recovery.enabled = false;
@@ -597,29 +597,18 @@ namespace
             FootstepInput input = PlannerInput();
             input.requestedFoot = static_cast<int>(side);
             input.com = PxVec3(sign * .3f, 1, 0);
-            input.velocity = PxVec3(sign * .3f, 1.8f, 0);
             const PxVec3 toes = PxVec3(sign * .12f, 0, 1).getNormalized();
             input.feet[side].stanceForwardInComponent = toes;
-            FootstepPlanner planner;
-            planner.Update(input, settings);
-            const FootstepCommand& command = planner.GetSnapshot().feet[side];
-            Check(command.justStarted && sign * (command.target.position.x - command.startPosition.x) > .1f &&
-                (command.target.soleForward - toes).magnitude() < 1e-5f,
-                "A real lateral step at low horizontal COM speed keeps each foot's standing toe heading");
-
-            planner.Reset();
-            input.velocity = PxVec3(0, 1.8f, sign * .03f);
-            planner.Update(input, settings);
-            const FootstepCommand& aligned = planner.GetSnapshot().feet[side];
-            const PxVec3 delta = aligned.target.position - aligned.startPosition;
-            PxVec3 stride = PxVec3(delta.x, 0, delta.z).getNormalized();
-            if (stride.dot(toes) < 0)
+            for (const PxVec3& velocity : {PxVec3(sign * .3f, 1.8f, 0), PxVec3(0, 1.8f, .03f), PxVec3(0, 1.8f, -.03f)})
             {
-                stride = -stride;
+                input.velocity = velocity;
+                FootstepPlanner planner;
+                planner.Update(input, settings);
+                const FootstepCommand& command = planner.GetSnapshot().feet[side];
+                Check(command.justStarted && command.target.travelDistance > .1f &&
+                    (command.target.soleForward - toes).magnitude() < 1e-5f,
+                    "Lateral, forward and backward COM motion all preserve each foot's standing toe heading");
             }
-            Check(aligned.justStarted && (stride - toes).magnitude() > .1f &&
-                (aligned.target.soleForward - stride).magnitude() < 1e-5f,
-                "Even a slow forward or backward COM line uses the actual foot trajectory as the heading");
         }
 
         FootstepInput input = PlannerInput();
@@ -632,12 +621,8 @@ namespace
         FootstepPlanner planner;
         planner.Update(input, settings);
         const FootstepTarget& target = planner.GetSnapshot().candidates[1];
-        const FootstepComPrediction& prediction = target.landingCom;
-        const float clampedWeight = GetFootstepStrideWeight(PxVec3(0, 0, 1), prediction.clamped - prediction.origin);
-        const PxVec3 stride = target.position - input.feet[1].position;
-        Check(prediction.limited && PxAbs(clampedWeight - .5f) > .01f &&
-            (target.soleForward - GetFootstepSoleForward(stride, toes, .5f)).magnitude() < 1e-5f,
-            "A 45-degree raw COM line keeps the half turn even when the support foot redirects the predicted point");
+        Check(target.valid && target.landingCom.limited && (target.soleForward - toes).magnitude() < 1e-5f,
+            "Redirecting a diagonal landing point keeps the foot's standing toe heading");
     }
 
     void TestNormalStepBoundary()
@@ -809,10 +794,9 @@ namespace
         input.checkLandingPose = [&checked, &checkedHeadings, &input](size_t side, const PxVec3& point, const PxVec3& normal,
             const PxVec3& soleForward) -> FootstepPoseCheck
         {
-            const PxVec3 expected = GetFootstepSoleForward(point - input.feet[side].position,
-                input.feet[side].stanceForwardInComponent, 1.0f);
+            const PxVec3 expected = input.feet[side].stanceForwardInComponent;
             Check(normal == PxVec3(0, 1, 0) && (soleForward - expected).magnitude() < 1e-5f,
-                "Each landing pose uses the moving foot's standing heading and the candidate stride");
+                "Every recovery candidate uses the moving foot's standing heading");
             checked.push_back(point);
             checkedHeadings.push_back(soleForward);
             FootstepPoseCheck check;
@@ -995,7 +979,7 @@ void TestFootstepRecovery()
     checks = 0;
     TestPolygonGeometry();
     TestNormalReachDisplay();
-    TestLandingHeadingFromComLine();
+    TestStandingLandingHeading();
     TestNormalStepBoundary();
     TestGroundFallFoothold();
     TestModeChoice();

@@ -129,7 +129,6 @@ namespace PARS
                 bool secondStep) const;
 
         public:
-            float GetLandingSoleYaw(size_t stepIndex) const;
             physx::PxTransform GetPelvisBrace(const physx::PxQuat& rotation, float elapsed, float maximumLowering) const;
 
         public:
@@ -159,6 +158,7 @@ namespace PARS
             float slideDeceleration = 0;
             float stepTime = 0;
             float turnYaw = 0;
+            std::array<float, 2> landingSoleYaw{};
             int pelvisNode = -1;
             uint32_t approachGroup = 0;
             uint32_t firstFoot = 0;

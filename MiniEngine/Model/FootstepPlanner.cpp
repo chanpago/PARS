@@ -1,7 +1,6 @@
 ﻿#include "FootstepPlanner.h"
 
 #include "FramePerformance.h"
-#include <foundation/PxQuat.h>
 #include <cmath>
 #include <limits>
 
@@ -213,20 +212,6 @@ namespace
         return result;
     }
 
-    PxVec3 LandingForward(const FootstepInput& input, const FootstepCommand& command, size_t side,
-        const PxVec3& landing, float strideWeight)
-    {
-        if (command.IsInProgress() && command.motion.landingTargetLocked)
-        {
-            return command.target.soleForward;
-        }
-        const FootstepFootInput& foot = input.feet[side];
-        const PxVec3 origin = command.IsInProgress() ? command.startPosition : foot.position;
-        const PxVec3 bodyForward(-input.supportRight.z, 0, input.supportRight.x);
-        const PxVec3 stance = input.supportRight * foot.stanceForwardInComponent.x + bodyForward * foot.stanceForwardInComponent.z;
-        return GetFootstepSoleForward(landing - origin, stance, strideWeight);
-    }
-
     FootstepTarget MakeTarget(const FootstepInput& input, const FootstepSettings& settings,
         const FootstepSnapshot& state, size_t side)
     {
@@ -318,8 +303,8 @@ namespace
         result.position = origin + delta;
         result.normal = normal;
         const PxVec3 bodyForward(-input.supportRight.z, 0, input.supportRight.x);
-        const float strideWeight = GetFootstepStrideWeight(bodyForward, result.landingCom.raw - result.landingCom.origin);
-        result.soleForward = LandingForward(input, command, side, result.position, strideWeight);
+        result.soleForward = command.IsInProgress() && command.motion.landingTargetLocked ?
+            command.target.soleForward : GetStandingSoleForward(bodyForward, foot.stanceForwardInComponent);
         result.travelDistance = HorizontalDistance(foot.position, result.position);
         result.separationDistance = other.available && other.position.isFinite() ?
             HorizontalDistance(other.position, result.position) : 0;
@@ -476,8 +461,8 @@ namespace
             const float idleWidth = std::abs(sign);
             reach.minimumWidth = MinimumStanceWidth(idleWidth, settings);
         }
-        const float strideWeight = GetFootstepStrideWeight(request.forward, normal.landingCom.raw - normal.landingCom.origin);
-        request.checkTargetPose = [&input, &state, &command, side, strideWeight](const PxVec3& position) -> FootstepPoseCheck
+        const PxVec3 soleForward = normal.soleForward;
+        request.checkTargetPose = [&input, &state, side, soleForward](const PxVec3& position) -> FootstepPoseCheck
         {
             if (!input.checkLandingPose)
             {
@@ -485,7 +470,7 @@ namespace
                 check.inputIssue = FootstepPoseInputIssue::Validator;
                 return check;
             }
-            return input.checkLandingPose(side, position, state.groundNormal, LandingForward(input, command, side, position, strideWeight));
+            return input.checkLandingPose(side, position, state.groundNormal, soleForward);
         };
         normal.recovery = SelectFootstepRecovery(request, settings.recovery);
         normal.recovery.pathRejected = inProgress && command.target.recovery.pathRejected;
@@ -512,7 +497,6 @@ namespace
             normal.recovery.pathRejected = request.locked ? command.target.recovery.pathRejected :
                 (request.hasRejectedTarget && (normal.recovery.target - request.rejectedTarget).magnitudeSquared() < .0001f);
             normal.position = normal.recovery.target;
-            normal.soleForward = LandingForward(input, command, side, normal.position, strideWeight);
             normal.travelDistance = HorizontalDistance(input.feet[side].position, normal.position);
             normal.separationDistance = HorizontalDistance(input.feet[1 - side].position, normal.position);
         }
@@ -668,7 +652,7 @@ namespace
 }
 
 ImpactWarmupStep PARS::PlanImpactWarmupStep(const FootstepPolygon& hull, const PxVec3& com,
-    const PxVec3& velocity, float maximumStride, float fixedDeltaTime, const PxVec3& characterForward)
+    const PxVec3& velocity, float maximumStride, float fixedDeltaTime)
 {
     ImpactWarmupStep step;
     if (!com.isFinite() || !velocity.isFinite() || !std::isfinite(maximumStride) || maximumStride <= 0 ||
@@ -704,7 +688,6 @@ ImpactWarmupStep PARS::PlanImpactWarmupStep(const FootstepPolygon& hull, const P
     step.duration = PxMax(1.0f, std::round(duration / fixedDeltaTime)) * fixedDeltaTime;
 
     const PxVec3 travel = planarVelocity * step.duration;
-    step.strideHeadingWeight = GetFootstepStrideWeight(characterForward, travel);
     const PxVec3 prediction = com + travel;
     const PxVec3 boundary = ClosestFootstepPoint(hull, prediction);
     const PxVec3 overrun(prediction.x - boundary.x, 0, prediction.z - boundary.z);

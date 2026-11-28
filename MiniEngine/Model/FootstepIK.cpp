@@ -72,43 +72,12 @@ namespace
     }
 }
 
-float PARS::GetFootstepStrideWeight(const PxVec3& characterForward, const PxVec3& predictedComDelta)
+PxVec3 PARS::GetStandingSoleForward(const PxVec3& characterForward, const PxVec3& stanceForwardInComponent)
 {
-    const float along = PxAbs(characterForward.x * predictedComDelta.x + characterForward.z * predictedComDelta.z);
-    const float across = PxAbs(characterForward.z * predictedComDelta.x - characterForward.x * predictedComDelta.z);
-    if (!std::isfinite(along) || !std::isfinite(across) || (along == 0 && across == 0))
-    {
-        return 0;
-    }
-    // 내적과 외적의 절댓값으로 앞뒤를 같은 직선으로 본다. 두 벡터의 길이는 각도에서 상쇄된다.
-    constexpr float followStrideAngle = PxPi / 6.0f;
-    constexpr float keepStanceAngle = PxPi / 3.0f;
-    const float angle = std::atan2(across, along);
-    return PxClamp((keepStanceAngle - angle) / (keepStanceAngle - followStrideAngle), 0.0f, 1.0f);
-}
-
-PxVec3 PARS::GetFootstepSoleForward(const PxVec3& displacement, const PxVec3& stanceForward, float strideWeight)
-{
-    PxVec3 stance(stanceForward.x, 0, stanceForward.z);
-    if (!Unit(stance))
-    {
-        return PxVec3(0);
-    }
-    PxVec3 travel(displacement.x, 0, displacement.z);
-    if (!std::isfinite(strideWeight) || strideWeight <= 0 || !Unit(travel))
-    {
-        return stance;
-    }
-    if (stance.dot(travel) < 0)
-    {
-        travel = -travel;
-    }
-    if (strideWeight >= 1)
-    {
-        return travel;
-    }
-    const float yaw = std::atan2(stance.cross(travel).y, stance.dot(travel));
-    return PxQuat(strideWeight * yaw, PxVec3(0, 1, 0)).rotate(stance);
+    const PxVec3 forward(characterForward.x, 0, characterForward.z);
+    const PxVec3 right(forward.z, 0, -forward.x);
+    PxVec3 heading = right * stanceForwardInComponent.x + forward * stanceForwardInComponent.z;
+    return Unit(heading) ? heading : PxVec3(0);
 }
 
 FootIKIssue PARS::BuildFootSoleTarget(const PxVec3& position, const PxVec3& normal,

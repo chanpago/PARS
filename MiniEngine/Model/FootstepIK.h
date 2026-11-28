@@ -97,11 +97,8 @@ namespace PARS
         bool jointAdjusted = false;
     };
 
-    // 캐릭터 정면과 보정 전 COM 예측선 사이의 수평 각도로 보폭 방향을 따를 비율을 정한다.
-    float GetFootstepStrideWeight(const physx::PxVec3& characterForward, const physx::PxVec3& predictedComDelta);
-    // 원래 발끝 방향에서 보폭 축의 가까운 쪽까지 수평 회전각을 보간한다.
-    physx::PxVec3 GetFootstepSoleForward(const physx::PxVec3& displacement, const physx::PxVec3& stanceForward,
-        float strideWeight);
+    // 서 있을 때 각 발의 발끝 방향을 캐릭터의 현재 수평 방향에 맞춰 월드 방향으로 변환한다.
+    physx::PxVec3 GetStandingSoleForward(const physx::PxVec3& characterForward, const physx::PxVec3& stanceForwardInComponent);
     // 지정한 발끝 방향을 착지면에 맞춘다. 방향을 지정하지 않으면 기준 발바닥 자세를 사용한다.
     FootIKIssue BuildFootSoleTarget(const physx::PxVec3& position, const physx::PxVec3& normal,
         const physx::PxTransform& referenceSole, physx::PxTransform& target, const physx::PxVec3& soleForward);
