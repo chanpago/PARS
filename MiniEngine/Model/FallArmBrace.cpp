@@ -852,9 +852,19 @@ namespace
         }
     }
 
-    bool ApplyArmPalmTarget(const FallArmSample& arm, const FallArmSetup* injuredArm, int side, const ImpactPalmGoal& goal, const PxTransform& palm,
+    bool ApplyArmPalmTarget(const FallArmSample& arm, const FallArmSetup* injuredArm, int side, const ImpactPalmGoal& goal, const PxTransform& requestedPalm,
         const PxTransform& contact, const std::vector<int32_t>& parents, std::vector<PxTransform>& pose, FallArmSnapshot& targets)
     {
+        PxTransform palm = requestedPalm;
+        if (goal.torsoPlane)
+        {
+            if (goal.torsoPlane->distance(goal.point) < 0.0f)
+            {
+                return false;
+            }
+            // 앞에 있는 상처로 접근할 때 표면 법선이나 옆구리 오프셋이 손 목표를 등 뒤로 보내지 않게 한다.
+            palm.p -= goal.torsoPlane->n * PxMin(0.0f, goal.torsoPlane->distance(palm.p));
+        }
         const FallArmSetup& setup = arm.setup;
         std::vector<PxTransform> source = pose;
         std::vector<bool> assisted(pose.size(), false);
@@ -878,10 +888,11 @@ namespace
         }
 
         const PxTransform attainable = reach.bones.back() * setup.palmInHand;
-        const bool fitsContact = hasLimits && goal.approach >= 1.0f && PalmFitsWound(attainable, contact, WoundPoseTolerance) &&
+        const bool inFront = !goal.torsoPlane || goal.torsoPlane->distance(attainable.p) >= 0.0f;
+        const bool fitsContact = hasLimits && inFront && goal.approach >= 1.0f && PalmFitsWound(attainable, contact, WoundPoseTolerance) &&
             WoundSurfaceGap(setup.handShape, reach.bones.back(), goal.point, contact.q.getBasisVector1()) >= 0.0f;
         const float reachError = (attainable.p - palm.p).magnitude();
-        const bool canAssist = hasLimits && reachError <= .075f;
+        const bool canAssist = hasLimits && inFront && reachError <= .075f;
         // 보조손은 PA가 허용하는 최종 자세로 손등 부근에 닿을 수 있을 때만 참여한다.
         if (!injuredArm && (!canAssist || attainable.q.getBasisVector1().dot(contact.q.getBasisVector1()) < .5f))
         {
@@ -1034,6 +1045,7 @@ namespace
         goal.clavicleReachFraction = primary.clavicleReachFraction;
         goal.history = primary.supportHistory;
         goal.limitJointRotation = primary.limitJointRotation;
+        goal.torsoPlane = primary.torsoPlane;
         PxTransform palm(PxIdentity);
         if (!MakeWoundPalm(point, normal, .06f * (1.0f - goal.approach), arm.actualHand * setup.palmInHand,
             mapping.transform(pose[setup.elbowNode].p), palm))

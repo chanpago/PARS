@@ -24,6 +24,43 @@ namespace
             PxQuat(frame.rotation.x, frame.rotation.y, frame.rotation.z, frame.rotation.w));
     }
 
+    struct WoundTorsoPose
+    {
+    public:
+        WoundTorsoPose(const Ragdoll& ragdoll, const std::array<int, 3>& bodies, const PxVec3& fallbackForward)
+            : plane(PxVec3(0), fallbackForward)
+        {
+            const size_t count = ragdoll.GetBodyCount();
+            if (static_cast<size_t>(bodies[0]) >= count || static_cast<size_t>(bodies[1]) >= count ||
+                static_cast<size_t>(bodies[2]) >= count)
+            {
+                return;
+            }
+            leftShoulder = ToFrame(ragdoll.GetBoneWorld(bodies[0])).p;
+            rightShoulder = ToFrame(ragdoll.GetBoneWorld(bodies[1])).p;
+            pelvis = ToFrame(ragdoll.GetBoneWorld(bodies[2])).p;
+            const PxVec3 center = (leftShoulder + rightShoulder) * .5f;
+            const PxVec3 facing = (center - pelvis).cross(rightShoulder - leftShoulder);
+            plane = PxPlane(center, facing.magnitudeSquared() > 1e-8f ? facing.getNormalized() : fallbackForward);
+            available = true;
+        }
+
+    public:
+        bool AllowsReach(const PxVec3& point, bool waitingForFront = false) const
+        {
+            // 경계에서 손을 반복해서 붙였다 떼지 않도록 재접근은 몸 앞으로 2cm 돌아온 뒤에 허용한다.
+            constexpr float resumeDepth = .02f;
+            return !available || plane.distance(point) >= (waitingForFront ? resumeDepth : 0.0f);
+        }
+
+    public:
+        PxPlane plane;
+        PxVec3 leftShoulder{0};
+        PxVec3 rightShoulder{0};
+        PxVec3 pelvis{0};
+        bool available = false;
+    };
+
     Matrix4 ToMatrix(const PxTransform& frame)
     {
         return Matrix4(OrthogonalTransform(Quaternion(DirectX::XMVectorSet(frame.q.x, frame.q.y, frame.q.z, frame.q.w)),
@@ -142,23 +179,8 @@ SkeletalMeshComponent::ImpactHandReach SkeletalMeshComponent::FindImpactHandReac
     {
         pelvis = FindBody(m_PhysicsSkeleton, m_Ragdoll, "Pelvis");
     }
-    const bool hasTorsoBones = leftShoulder >= 0 && rightShoulder >= 0 && pelvis >= 0;
-    PxVec3 leftPosition(0);
-    PxVec3 rightPosition(0);
-    PxVec3 pelvisPosition(0);
-    PxVec3 forward = ToFrame(GetComponentTransform()).q.getBasisVector2();
-    if (hasTorsoBones)
-    {
-        leftPosition = ToFrame(m_Ragdoll.GetBoneWorld(leftShoulder)).p;
-        rightPosition = ToFrame(m_Ragdoll.GetBoneWorld(rightShoulder)).p;
-        pelvisPosition = ToFrame(m_Ragdoll.GetBoneWorld(pelvis)).p;
-        const PxVec3 up = (leftPosition + rightPosition) * .5f - pelvisPosition;
-        const PxVec3 torsoForward = up.cross(rightPosition - leftPosition);
-        if (torsoForward.magnitudeSquared() > 1e-8f)
-        {
-            forward = torsoForward.getNormalized();
-        }
-    }
+    const std::array<int, 3> torsoBodies{leftShoulder, rightShoulder, pelvis};
+    const WoundTorsoPose torso(m_Ragdoll, torsoBodies, ToFrame(GetComponentTransform()).q.getBasisVector2());
 
     const PhysicsWorld& physics = *GetOwner().GetWorld()->GetPhysicsWorld();
     const uint64_t step = physics.GetStepCount();
@@ -167,7 +189,11 @@ SkeletalMeshComponent::ImpactHandReach SkeletalMeshComponent::FindImpactHandReac
     ImpactPalmGoal currentGoal;
     if ((m_ImpactHandReach.woundJoint >= 0 || allowBriefReach) && SampleImpactHandTiming(physics, currentGoal))
     {
-        activePriority = m_PhysicsAsset->bodies[m_ImpactHandReach.body].woundPriority;
+        const PxTransform activeBone = ToFrame(m_Ragdoll.GetBoneWorld(m_ImpactHandReach.body));
+        if (torso.AllowsReach(activeBone.transform(m_ImpactHandReach.pointInBone), m_ImpactHandReach.waitingForFront))
+        {
+            activePriority = m_PhysicsAsset->bodies[m_ImpactHandReach.body].woundPriority;
+        }
     }
 
     int selectedPriority = activePriority;
@@ -183,14 +209,14 @@ SkeletalMeshComponent::ImpactHandReach SkeletalMeshComponent::FindImpactHandReac
         PxTransform bodyPose;
         // 피격점이 몸통 바디 중심보다 뒤에 있으면 양손의 상처 짚기를 해제한다.
         if (m_Ragdoll.IsCharacterImpactBody(hit.body) && m_Ragdoll.GetBodyPose(hitBody.bone, bodyPose) &&
-            (hit.position - bodyPose.p).dot(forward) < 0.0f)
+            (hit.position - bodyPose.p).dot(torso.plane.n) < 0.0f)
         {
             ImpactHandReach blocked;
             blocked.body = static_cast<int>(hit.body);
             blocked.blocksHandReach = true;
             return blocked;
         }
-        if (!hit.outwardNormal.isFinite() || hit.outwardNormal.magnitudeSquared() <= .5f)
+        if (!torso.AllowsReach(hit.position) || !hit.outwardNormal.isFinite() || hit.outwardNormal.magnitudeSquared() <= .5f)
         {
             continue;
         }
@@ -234,9 +260,10 @@ SkeletalMeshComponent::ImpactHandReach SkeletalMeshComponent::FindImpactHandReac
             reach.normalInBone = normalInBone;
             reach.clock = physics.GetClockRevision();
             reach.approachStep = step;
-            if (hasTorsoBones)
+            reach.torsoBodies = torsoBodies;
+            if (torso.available)
             {
-                reach.selection = SelectWoundHand(hit.position, hit.outwardNormal, leftPosition, rightPosition, pelvisPosition);
+                reach.selection = SelectWoundHand(hit.position, hit.outwardNormal, torso.leftShoulder, torso.rightShoulder, torso.pelvis);
             }
         }
         reach.step = step;
@@ -267,16 +294,34 @@ void SkeletalMeshComponent::ApplyImpactHandReach(const PhysicsWorld& physics, co
         ResetFallArms();
         return;
     }
+    const uint64_t step = physics.GetStepCount();
+    const int woundJoint = m_ImpactHandReach.woundJoint;
+    const PxTransform bone = ToFrame(m_Ragdoll.GetBoneWorld(m_ImpactHandReach.body));
+    goal.point = bone.transform(m_ImpactHandReach.pointInBone);
+    const WoundTorsoPose torso(m_Ragdoll, m_ImpactHandReach.torsoBodies, ToFrame(GetComponentTransform()).q.getBasisVector2());
+    if (!torso.AllowsReach(goal.point, m_ImpactHandReach.waitingForFront))
+    {
+        // 밀려난 상처는 기억하되 양손의 물리 고정과 직전 팔 자세는 즉시 해제한다.
+        m_ImpactHandReach.waitingForFront = true;
+        m_ImpactHandReach.hand = -1;
+        m_ImpactHandReach.armHistory.hand = -1;
+        m_ImpactHandReach.supportHistory.hand = -1;
+        m_ImpactHandReach.supportStartStep = UINT64_MAX;
+        goal.weight = 0.0f;
+    }
+    else if (m_ImpactHandReach.waitingForFront)
+    {
+        m_ImpactHandReach.waitingForFront = false;
+        m_ImpactHandReach.approachStep = step;
+        goal.weight = 0.0f;
+    }
     if (goal.weight <= 0)
     {
         m_Ragdoll.ReleaseWoundGrip();
         m_Ragdoll.SetArmDriveScales({1.0f, 1.0f});
         return;
     }
-    const uint64_t step = physics.GetStepCount();
-    const int woundJoint = m_ImpactHandReach.woundJoint;
-    const PxTransform bone = ToFrame(m_Ragdoll.GetBoneWorld(m_ImpactHandReach.body));
-    goal.point = bone.transform(m_ImpactHandReach.pointInBone);
+    goal.torsoPlane = torso.available ? &torso.plane : nullptr;
     goal.normal = bone.q.rotate(m_ImpactHandReach.normalInBone);
     goal.hitNode = m_Ragdoll.GetBoneNodes()[m_ImpactHandReach.body];
     goal.selection = m_ImpactHandReach.selection;

@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "FootstepIK.h"
+#include "foundation/PxPlane.h"
 #include <functional>
 
 namespace PARS
@@ -136,6 +137,7 @@ namespace PARS
         WoundArmHistory* supportHistory = nullptr;
         const FootLegSetup* injuredLeg = nullptr;
         const FootLegSetup* oppositeLeg = nullptr;
+        const physx::PxPlane* torsoPlane = nullptr;
         physx::PxVec3 point{0};
         physx::PxVec3 normal{0};
         float approach = 0;

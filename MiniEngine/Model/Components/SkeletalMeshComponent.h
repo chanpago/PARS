@@ -112,8 +112,11 @@ namespace PARS
             int body = -1;
             int hand = -1;
             int woundJoint = -1;
+            // 왼쪽 어깨, 오른쪽 어깨, 골반 순서로 현재 몸통 기준면을 구할 물리 바디를 저장한다.
+            std::array<int, 3> torsoBodies{-1, -1, -1};
             WoundHandSelection selection;
             bool blocksHandReach = false;
+            bool waitingForFront = false;
         };
 
         struct ImpactWarmup
