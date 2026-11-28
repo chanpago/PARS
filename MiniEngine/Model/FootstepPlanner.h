@@ -43,7 +43,7 @@ namespace PARS
         float maximumLandingLowering = .03f;
         float supportLoadRatio = .25f;
         float supportConfirmationTime = .01f;
-        float fallHeightRatio = .75f;
+        float fallHeightRatio = .77f;
         float landingComClampHysteresisDegrees = 5.0f;
         bool preventCrossing = true;
         bool landingComClampEnabled = true;
