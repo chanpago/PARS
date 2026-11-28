@@ -124,6 +124,7 @@ void RunPhysicsAssetTests()
         PhysicsBody body;
         body.bone = "mixamorig:Bone" + std::to_string(i);
         body.shape = static_cast<PhysicsShapeType>(i);
+        body.arrowDamage = i * 25;
         body.offset = DirectX::XMFLOAT3(.1f, .2f, .3f);
         DirectX::XMStoreFloat4(&body.rotation, Quaternion(Vector3(kZUnitVector), .4f));
         body.radius = .12f; body.halfLength = .23f; body.mass = 4.5f;
@@ -181,6 +182,7 @@ void RunPhysicsAssetTests()
         const PARS::PhysicsBody& a = original.bodies[i];
         const PARS::PhysicsBody& b = loaded.bodies[i];
         Check(b.isCriticalWound == (i == 1), "Only the marked rigid body retains the critical wound flag");
+        Check(b.arrowDamage == a.arrowDamage, "Arrow damage round trips per body, including zero");
         Check(a.bone == b.bone && a.shape == b.shape && a.mass == b.mass && a.radius == b.radius && a.halfLength == b.halfLength &&
             Near(Vector3(a.offset), Vector3(b.offset)) && Near(Vector3(a.halfExtents), Vector3(b.halfExtents)) &&
             Near(Quaternion(DirectX::XMLoadFloat4(&a.rotation)) * Vector3(kXUnitVector), Quaternion(DirectX::XMLoadFloat4(&b.rotation)) * Vector3(kXUnitVector)),
@@ -360,6 +362,7 @@ void RunPhysicsAssetTests()
     Check(!loaded.Load(path, error) && loaded.bodies[1].material.restitution == 0, "Invalid material values reject the whole load");
     nlohmann::json defaultMaterial = saved;
     defaultMaterial["bodies"][1].erase("isCriticalWound");
+    defaultMaterial["bodies"][1].erase("arrowDamage");
     defaultMaterial["bodies"][1].erase("material");
     writeJson(defaultMaterial);
     PhysicsAsset defaultsLoaded;
@@ -368,6 +371,15 @@ void RunPhysicsAssetTests()
         defaultsLoaded.bodies[1].material.frictionCombine == PhysicsFrictionCombine::Average,
         "Omitted material uses the original shared material values");
     Check(!defaultsLoaded.bodies[1].isCriticalWound, "A PA without a critical wound flag defaults to a one-hand reaction");
+    Check(defaultsLoaded.bodies[1].arrowDamage == PhysicsBody{}.arrowDamage, "Older PAs use the default arrow damage");
+    for (const nlohmann::json& invalidDamage : {nlohmann::json(-1), nlohmann::json(2.5), nlohmann::json(4294967296ULL)})
+    {
+        nlohmann::json invalidArrow = saved;
+        invalidArrow["bodies"][1]["arrowDamage"] = invalidDamage;
+        writeJson(invalidArrow);
+        Check(!loaded.Load(path, error) && loaded.bodies[1].arrowDamage == original.bodies[1].arrowDamage,
+            "Invalid arrow damage preserves the loaded asset");
+    }
     nlohmann::json legacyMaterial = legacyLimits;
     legacyMaterial["version"] = 4;
     for (nlohmann::json& body : legacyMaterial["bodies"])

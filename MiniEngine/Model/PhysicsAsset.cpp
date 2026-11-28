@@ -10,6 +10,7 @@
 #include <set>
 #include <algorithm>
 #include <functional>
+#include <limits>
 
 using namespace Math;
 using nlohmann::json;
@@ -324,6 +325,10 @@ namespace PARS
             {
                 error = "Wound priority must be an integer from 1 to 3.";
             }
+            else if (body.arrowDamage < 0)
+            {
+                error = "Arrow damage must be a non-negative integer.";
+            }
             else if (body.radius <= 0 || body.halfLength < 0 || body.mass <= 0 ||
                 body.halfExtents.x <= 0 || body.halfExtents.y <= 0 || body.halfExtents.z <= 0)
             {
@@ -439,6 +444,7 @@ namespace PARS
                 entry["mass"] = body.mass;
                 entry["isCriticalWound"] = body.isCriticalWound;
                 entry["woundPriority"] = body.woundPriority;
+                entry["arrowDamage"] = body.arrowDamage;
                 nlohmann::json& material = entry["material"];
                 material["staticFriction"] = body.material.staticFriction;
                 material["dynamicFriction"] = body.material.dynamicFriction;
@@ -563,6 +569,15 @@ namespace PARS
                 body.halfLength = entry.at("halfLength").get<float>();
                 body.mass = entry.at("mass").get<float>();
                 body.isCriticalWound = entry.value("isCriticalWound", false);
+                const json::const_iterator damage = entry.find("arrowDamage");
+                if (damage != entry.end())
+                {
+                    if (!damage->is_number_integer() || *damage < 0 || *damage > (std::numeric_limits<int>::max)())
+                    {
+                        throw std::runtime_error("Arrow damage must be a non-negative integer in the supported range.");
+                    }
+                    body.arrowDamage = damage->get<int>();
+                }
                 const json::const_iterator priority = entry.find("woundPriority");
                 if (priority == entry.end())
                 {

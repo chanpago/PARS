@@ -16,6 +16,8 @@ namespace PARS
 class RagdollImpactTest
 {
 private:
+    class Dummy;
+
     struct Shot
     {
     public:
@@ -24,6 +26,7 @@ private:
         float radius;
         float length;
         ImpactProjectileType type;
+        bool hitProcessed = false;
     };
 
 public:
@@ -89,6 +92,7 @@ public:
         float partImpulse = 0, float radius = DefaultProjectileRadius);
     bool SetProjectileSettings(ImpactProjectileType type, const ImpactProjectileSettings& settings);
     PARS::Character* GetDummy() const;
+    int GetDummyHealth() const;
     std::vector<physx::PxRigidDynamic*> GetProjectiles() const;
     std::vector<ImpactProjectileVisual> GetProjectileVisuals() const;
     float GetMaxHipsDisplacement() const
@@ -102,9 +106,11 @@ public:
 
 private:
     const ImpactProjectileSettings& GetSelectedProjectileSettings() const;
+    Dummy* FindDummy() const;
 
 public:
     static constexpr float DefaultProjectileRadius = ImpactProjectileSettings{}.radius;
+    static constexpr int MaximumDummyHealth = 100;
 
 private:
     Math::Vector3 m_HipsReference{Math::kZero};

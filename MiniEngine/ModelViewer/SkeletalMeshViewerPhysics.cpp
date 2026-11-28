@@ -426,6 +426,12 @@ void SkeletalMeshViewer::DrawPhysicsPanel()
         changed = true;
     }
     changed |= ImGui::Checkbox(u8"치명상 부위", &body.isCriticalWound);
+    ImGui::SetNextItemWidth(110);
+    if (ImGui::InputInt(u8"화살 피해량", &body.arrowDamage))
+    {
+        body.arrowDamage = (std::max)(0, body.arrowDamage);
+        changed = true;
+    }
     if (ImGui::CollapsingHeader(u8"물리 머터리얼"))
     {
         ImGui::SetNextItemWidth(110);

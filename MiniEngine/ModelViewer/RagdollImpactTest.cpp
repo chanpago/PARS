@@ -139,6 +139,95 @@ namespace
     }
 }
 
+class RagdollImpactTest::Dummy final : public Character
+{
+public:
+    explicit Dummy(RagdollImpactTest& test)
+        : Character("Erika Archer"), m_Test(test)
+    {
+    }
+
+public:
+    void FixedTick(float deltaTime) override
+    {
+        ApplyArrowHits();
+        Character::FixedTick(deltaTime);
+    }
+
+    void Tick(float deltaTime) override
+    {
+        // 마지막으로 완료된 물리 스텝의 피격도 같은 프레임의 체력 표시에 반영한다.
+        ApplyArrowHits();
+        Character::Tick(deltaTime);
+    }
+
+    void ResetHealth()
+    {
+        m_Health = MaximumDummyHealth;
+        m_LastHitBone.clear();
+        m_LastDamage = 0;
+    }
+
+private:
+    void ApplyArrowHits()
+    {
+        if (m_Test.m_Shots.empty())
+        {
+            return;
+        }
+        const PhysicsAsset* asset = GetMesh().GetPhysicsAsset();
+        const PhysicsWorld* physics = m_Test.m_World.GetPhysicsWorld();
+        if (!asset || !physics)
+        {
+            return;
+        }
+        for (Shot& shot : m_Test.m_Shots)
+        {
+            if (shot.type != ImpactProjectileType::Arrow || shot.hitProcessed)
+            {
+                continue;
+            }
+            const PhysicsProjectileAttachment* hit = physics->GetProjectileAttachment(*shot.body);
+            if (!hit)
+            {
+                continue;
+            }
+            // 더미에 꽂힌 화살만 실제로 맞은 바디의 피해량을 한 번 적용한다.
+            const int index = hit->targetOwner == this ? asset->FindBody(hit->targetName) : -1;
+            if (index >= 0)
+            {
+                const PhysicsBody& body = asset->bodies[index];
+                m_Health = (std::max)(0, m_Health - body.arrowDamage);
+                m_LastHitBone = body.bone;
+                m_LastDamage = body.arrowDamage;
+            }
+            shot.hitProcessed = true;
+        }
+    }
+
+public:
+    int GetHealth() const
+    {
+        return m_Health;
+    }
+
+    const std::string& GetLastHitBone() const
+    {
+        return m_LastHitBone;
+    }
+
+    int GetLastDamage() const
+    {
+        return m_LastDamage;
+    }
+
+private:
+    RagdollImpactTest& m_Test;
+    std::string m_LastHitBone;
+    int m_Health = MaximumDummyHealth;
+    int m_LastDamage = 0;
+};
+
 RagdollImpactTest::~RagdollImpactTest()
 {
     ClearContactCheck();
@@ -149,9 +238,20 @@ RagdollImpactTest::~RagdollImpactTest()
     }
 }
 
+RagdollImpactTest::Dummy* RagdollImpactTest::FindDummy() const
+{
+    return m_World.FindActor<Dummy>(m_Dummy);
+}
+
 Character* RagdollImpactTest::GetDummy() const
 {
-    return m_World.FindActor<Character>(m_Dummy);
+    return FindDummy();
+}
+
+int RagdollImpactTest::GetDummyHealth() const
+{
+    const Dummy* dummy = FindDummy();
+    return dummy ? dummy->GetHealth() : 0;
 }
 
 bool RagdollImpactTest::Initialize(std::shared_ptr<const Model> dummyMesh, const PhysicsAsset& asset, const AnimInstance& motionSource)
@@ -166,7 +266,7 @@ bool RagdollImpactTest::Initialize(std::shared_ptr<const Model> dummyMesh, const
     {
         ConfigureDefaultDrives(m_Asset);
     }
-    PARS::Character* dummy = m_World.SpawnActor<Character>("Erika Archer");
+    Dummy* dummy = m_World.SpawnActor<Dummy>(*this);
     if (!dummy)
     {
         return false;
@@ -203,7 +303,7 @@ bool RagdollImpactTest::Initialize(std::shared_ptr<const Model> dummyMesh, const
 
 bool RagdollImpactTest::Reset()
 {
-    PARS::Character* dummy = GetDummy();
+    Dummy* dummy = FindDummy();
     if (!dummy)
     {
         return false;
@@ -251,6 +351,7 @@ bool RagdollImpactTest::Reset()
     }
     m_HipsReference = mesh.GetRagdoll().GetPosition();
     m_MaxHipsDisplacement = 0;
+    dummy->ResetHealth();
     m_Message.clear();
     ClearContactCheck();
     return true;
@@ -888,7 +989,7 @@ void RagdollImpactTest::DrawUI(Character* player)
     {
         DrawBodyImpactUI(player);
         DrawImpactSettingsUI(player);
-        PARS::Character* dummy = GetDummy();
+        Dummy* dummy = FindDummy();
         if (ImGui::CollapsingHeader(u8"더미 상태 및 초기화"))
         {
             if (ImGui::Button(u8"더미 초기화"))
@@ -898,6 +999,11 @@ void RagdollImpactTest::DrawUI(Character* player)
             if (dummy)
             {
                 const SkeletalMeshComponent& mesh = dummy->GetMesh();
+                ImGui::Text(u8"더미 체력  %d / %d", dummy->GetHealth(), MaximumDummyHealth);
+                if (!dummy->GetLastHitBone().empty())
+                {
+                    ImGui::Text(u8"최근 명중  %s   피해 %d", dummy->GetLastHitBone().c_str(), dummy->GetLastDamage());
+                }
                 ImGui::Text(u8"물리 모드: %s", mesh.IsActiveRagdoll() ? u8"액티브 래그돌" :
                     mesh.IsRagdoll() ? u8"패시브 래그돌" : mesh.IsBlendingToKinematic() ? u8"키네마틱 복귀 보간" : u8"키네마틱");
                 ImGui::Text(u8"추종 애니메이션  %s", FootSoleDebug::GetFollowedAnimationText(mesh).c_str());

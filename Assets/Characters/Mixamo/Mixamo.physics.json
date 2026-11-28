@@ -2,6 +2,7 @@
   "angleUnits": "radians",
   "bodies": [
     {
+      "arrowDamage": 35,
       "bone": "mixamorig1:Hips",
       "halfExtents": [
         0.04404880106449127,
@@ -33,6 +34,7 @@
       "woundPriority": 2
     },
     {
+      "arrowDamage": 35,
       "bone": "mixamorig1:Spine",
       "halfExtents": [
         0.051390640437603,
@@ -64,6 +66,7 @@
       "woundPriority": 1
     },
     {
+      "arrowDamage": 35,
       "bone": "mixamorig1:Spine1",
       "halfExtents": [
         0.05873200669884682,
@@ -95,6 +98,7 @@
       "woundPriority": 1
     },
     {
+      "arrowDamage": 50,
       "bone": "mixamorig1:Spine2",
       "halfExtents": [
         0.06607385724782944,
@@ -126,6 +130,7 @@
       "woundPriority": 1
     },
     {
+      "arrowDamage": 50,
       "bone": "mixamorig1:Neck",
       "halfExtents": [
         0.03151621297001839,
@@ -157,6 +162,7 @@
       "woundPriority": 1
     },
     {
+      "arrowDamage": 100,
       "bone": "mixamorig1:Head",
       "halfExtents": [
         0.09848450869321823,
@@ -188,6 +194,7 @@
       "woundPriority": 1
     },
     {
+      "arrowDamage": 20,
       "bone": "mixamorig1:LeftShoulder",
       "halfExtents": [
         0.058527007699012756,
@@ -219,6 +226,7 @@
       "woundPriority": 2
     },
     {
+      "arrowDamage": 20,
       "bone": "mixamorig1:LeftArm",
       "halfExtents": [
         0.11502336710691452,
@@ -250,6 +258,7 @@
       "woundPriority": 2
     },
     {
+      "arrowDamage": 15,
       "bone": "mixamorig1:LeftForeArm",
       "halfExtents": [
         0.10531868785619736,
@@ -281,6 +290,7 @@
       "woundPriority": 3
     },
     {
+      "arrowDamage": 10,
       "bone": "mixamorig1:LeftHand",
       "halfExtents": [
         0.0557730495929718,
@@ -312,6 +322,7 @@
       "woundPriority": 3
     },
     {
+      "arrowDamage": 20,
       "bone": "mixamorig1:RightShoulder",
       "halfExtents": [
         0.05852679908275604,
@@ -343,6 +354,7 @@
       "woundPriority": 2
     },
     {
+      "arrowDamage": 20,
       "bone": "mixamorig1:RightArm",
       "halfExtents": [
         0.11506987363100052,
@@ -374,6 +386,7 @@
       "woundPriority": 2
     },
     {
+      "arrowDamage": 15,
       "bone": "mixamorig1:RightForeArm",
       "halfExtents": [
         0.10530761629343033,
@@ -405,6 +418,7 @@
       "woundPriority": 3
     },
     {
+      "arrowDamage": 10,
       "bone": "mixamorig1:RightHand",
       "halfExtents": [
         0.05495966598391533,
@@ -436,6 +450,7 @@
       "woundPriority": 3
     },
     {
+      "arrowDamage": 25,
       "bone": "mixamorig1:LeftUpLeg",
       "halfExtents": [
         0.19255439937114716,
@@ -467,6 +482,7 @@
       "woundPriority": 2
     },
     {
+      "arrowDamage": 15,
       "bone": "mixamorig1:LeftLeg",
       "halfExtents": [
         0.18978185951709747,
@@ -498,6 +514,7 @@
       "woundPriority": 3
     },
     {
+      "arrowDamage": 10,
       "bone": "mixamorig1:LeftFoot",
       "halfExtents": [
         0.07999999821186066,
@@ -529,6 +546,7 @@
       "woundPriority": 3
     },
     {
+      "arrowDamage": 25,
       "bone": "mixamorig1:RightUpLeg",
       "halfExtents": [
         0.19249151647090912,
@@ -560,6 +578,7 @@
       "woundPriority": 2
     },
     {
+      "arrowDamage": 15,
       "bone": "mixamorig1:RightLeg",
       "halfExtents": [
         0.18980862200260162,
@@ -591,6 +610,7 @@
       "woundPriority": 3
     },
     {
+      "arrowDamage": 10,
       "bone": "mixamorig1:RightFoot",
       "halfExtents": [
         0.07999999821186066,
@@ -622,6 +642,7 @@
       "woundPriority": 3
     },
     {
+      "arrowDamage": 10,
       "bone": "mixamorig1:LeftToeBase",
       "halfExtents": [
         0.027644097805023193,
@@ -653,6 +674,7 @@
       "woundPriority": 3
     },
     {
+      "arrowDamage": 10,
       "bone": "mixamorig1:RightToeBase",
       "halfExtents": [
         0.02899535372853279,

@@ -1582,6 +1582,117 @@ using namespace PARS;
 using namespace Math;
 using namespace physx;
 
+namespace
+{
+    void ValidateDummyArrowHealth(RagdollImpactTest& test, World& world, Character& player, std::ostream& report,
+        const std::function<void(bool, const char*)>& check)
+    {
+        Character& dummy = *test.GetDummy();
+        SkeletalMeshComponent& mesh = dummy.GetMesh();
+        const Ragdoll& ragdoll = mesh.GetRagdoll();
+        PhysicsAsset fixture = *mesh.GetPhysicsAsset();
+        const int head = fixture.FindBody("mixamorig1:Head");
+        const int chest = fixture.FindBody("mixamorig1:Spine2");
+        const int thigh = fixture.FindBody("mixamorig1:LeftUpLeg");
+        const int leftArm = fixture.FindBody("mixamorig1:LeftArm");
+        const int rightArm = fixture.FindBody("mixamorig1:RightArm");
+        check(head >= 0 && chest >= 0 && thigh >= 0 && leftArm >= 0 && rightArm >= 0, "Resolve the damage test bodies");
+        fixture.bodies[head].arrowDamage = 100;
+        fixture.bodies[chest].arrowDamage = 50;
+        fixture.bodies[thigh].arrowDamage = 25;
+        test.RememberPhysicsAsset(fixture);
+        std::string error;
+        check(test.SetAutomaticSupport(true) && player.StopRagdoll(error), "Prepare an idle dummy for arrow damage");
+        player.GetCharacterMovement().SetTickEnabled(false);
+        test.SetContactCheckEnabled(false);
+        world.SetPhysicsPaused(false);
+        world.SetPhysicsTimeScale(1.0f);
+        const float dt = static_cast<float>(PhysicsWorld::FixedDeltaTime);
+        const std::function<void(int)> tick = [&](int frames) -> void
+        {
+            for (int frame = 0; frame < frames; ++frame)
+            {
+                world.Tick(dt);
+                test.Update();
+            }
+        };
+        const std::function<void(Vector3, Vector3)> fire = [&](Vector3 target, Vector3 outward) -> void
+        {
+            const Vector3 eye = target + outward * 2.0f;
+            check(player.SetActorLocation(eye - Vector3(0, .15f, 0)) && test.FireAimed(player, eye, target - eye),
+                "Fire from the live aim and projectile path");
+        };
+        const std::function<void(int)> fireAtBody = [&](int body) -> void
+        {
+            PxGeometryHolder geometry;
+            PxTransform inBone;
+            PxTransform pose;
+            check(ragdoll.GetBodyCollisionShape(body, geometry, inBone, pose), "Locate the current body collider");
+            const Vector3 shoulders = Vector3(ragdoll.GetBoneWorld(rightArm).GetW()) - Vector3(ragdoll.GetBoneWorld(leftArm).GetW());
+            const Vector3 right = Normalize(Vector3(shoulders.GetX(), 0, shoulders.GetZ()));
+            const Vector3 outward = body == head ? Vector3(kYUnitVector) : body == thigh ? -right : Cross(Vector3(kYUnitVector), right);
+            fire(Vector3(pose.p.x, pose.p.y, pose.p.z), outward);
+        };
+        const std::function<void(int, int)> expectArrow = [&](int body, int expectedHealth) -> void
+        {
+            const PxRigidDynamic* projectile = test.GetProjectiles().back();
+            const PhysicsProjectileAttachment* hit = nullptr;
+            for (int frame = 0; frame < 60 && !hit; ++frame)
+            {
+                tick(1);
+                hit = world.GetPhysicsWorld()->GetProjectileAttachment(*projectile);
+            }
+            report << "arrow_hit=" << (hit ? hit->targetName : "none") << " hp=" << test.GetDummyHealth() << std::endl;
+            check(hit && (body < 0 ? hit->targetOwner != &dummy :
+                hit->targetOwner == &dummy && hit->targetName == fixture.bodies[body].bone), "Arrow attaches to the expected target");
+            check(test.GetDummyHealth() == expectedHealth, "Apply the configured damage once to the target dummy");
+        };
+
+        tick(20);
+        const ImpactProjectileSettings arrow = ImpactProjectileSettings::ArrowDefaults();
+        check(test.GetDummyHealth() == 100 && test.SetProjectileSettings(ImpactProjectileType::Arrow, arrow), "Start with full health");
+        fire(dummy.GetActorLocation() + Vector3(2.0f, -dummy.GetCapsuleComponent().GetHalfHeight(), 0), Vector3(kYUnitVector));
+        expectArrow(-1, 100);
+        fireAtBody(thigh);
+        expectArrow(thigh, 75);
+        world.Tick(4.0f * dt);
+        tick(12);
+        check(test.GetDummyHealth() == 75, "A lodged arrow and batched steps do not repeat the damage");
+        fireAtBody(head);
+        expectArrow(head, 0);
+
+        check(test.Reset() && test.GetDummyHealth() == 100, "Reset restores full health");
+        tick(20);
+        fireAtBody(chest);
+        expectArrow(chest, 50);
+        fireAtBody(chest);
+        expectArrow(chest, 0);
+
+        check(test.Reset() && test.SetProjectileSettings(ImpactProjectileType::Sphere, arrow), "Prepare a sphere control");
+        tick(20);
+        fireAtBody(head);
+        bool sphereHit = false;
+        for (int frame = 0; frame < 60 && !sphereHit; ++frame)
+        {
+            tick(1);
+            for (const RagdollBodyImpulse& impact : ragdoll.GetExternalImpacts())
+            {
+                sphereHit = sphereHit || (impact.fromProjectile && impact.body == static_cast<size_t>(head));
+            }
+        }
+        check(sphereHit && test.GetDummyHealth() == 100, "A sphere physically hitting the head leaves HP untouched");
+        fixture.bodies[chest].arrowDamage = 7;
+        fixture.bodies[head].arrowDamage = 0;
+        check(test.Reset() && mesh.SetPhysicsAsset(fixture, error) && test.SetProjectileSettings(ImpactProjectileType::Arrow, arrow),
+            "Apply a designer's per-body damage override");
+        tick(20);
+        fireAtBody(chest);
+        expectArrow(chest, 93);
+        fireAtBody(head);
+        expectArrow(head, 93);
+    }
+}
+
 bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character& player, const std::wstring& path)
 {
     std::ofstream report(path);
@@ -1595,6 +1706,12 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
     };
     try
     {
+        uint32_t arrowHealth = 0;
+        if (CommandLineArgs::GetInteger(L"arrowhealth", arrowHealth) && arrowHealth != 0)
+        {
+            ValidateDummyArrowHealth(test, world, player, report, check);
+            return true;
+        }
         uint32_t woundBody = 0;
         if (CommandLineArgs::GetInteger(L"woundholdbone", woundBody))
         {

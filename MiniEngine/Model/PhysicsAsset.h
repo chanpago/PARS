@@ -39,6 +39,7 @@ namespace PARS
         float mass = 1;
         PhysicsMaterialSettings material;
         int woundPriority = LowestWoundPriority;
+        int arrowDamage = 20;
         bool isCriticalWound = false;
     };
 
