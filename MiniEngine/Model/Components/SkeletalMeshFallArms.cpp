@@ -152,6 +152,15 @@ bool SkeletalMeshComponent::GetImpactPalmDistance(int& hitBody, float& meters) c
     return true;
 }
 
+void SkeletalMeshComponent::SetImpactHandReachEnabled(bool enabled)
+{
+    if (m_ImpactHandReachEnabled && !enabled)
+    {
+        ResetFallArms();
+    }
+    m_ImpactHandReachEnabled = enabled;
+}
+
 void SkeletalMeshComponent::ResetFallArms()
 {
     m_Ragdoll.ReleaseWoundGrip();
@@ -162,12 +171,16 @@ void SkeletalMeshComponent::ResetFallArms()
 SkeletalMeshComponent::ImpactHandReach SkeletalMeshComponent::FindImpactHandReach(const std::vector<RagdollBodyImpulse>& impacts) const
 {
     ImpactHandReach reach;
+    if (!m_ImpactHandReachEnabled || !m_PhysicsAsset)
+    {
+        return reach;
+    }
     const std::vector<RagdollBodyImpulse>::const_iterator firstHit = std::find_if(impacts.begin(), impacts.end(),
         [](const RagdollBodyImpulse& hit) -> bool
         {
             return hit.newProjectileHit && hit.fromProjectile;
         });
-    if (firstHit == impacts.end() || !m_PhysicsAsset)
+    if (firstHit == impacts.end())
     {
         return reach;
     }

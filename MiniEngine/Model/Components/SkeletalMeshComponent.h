@@ -291,6 +291,7 @@ namespace PARS
             return m_Ragdoll;
         }
         bool GetImpactPalmDistance(int& hitBody, float& meters) const;
+        void SetImpactHandReachEnabled(bool enabled);
         int GetImpactReachingHand() const
         {
             return m_ImpactHandReach.hand;
@@ -514,6 +515,7 @@ namespace PARS
         bool m_AutomaticRagdoll = false;
         bool m_PendingRecoveryImpact = false;
         bool m_FallArmsInitialized = false;
+        bool m_ImpactHandReachEnabled = true;
         bool m_FallingAnimationEnabled = true;
         StandingUpState m_StandingUpState = StandingUpState::None;
         CharacterBalanceState m_BalanceState = CharacterBalanceState::Grounded;

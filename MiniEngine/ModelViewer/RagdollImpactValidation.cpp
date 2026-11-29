@@ -1738,7 +1738,8 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
         {
             std::string error;
             check(test.SetAutomaticSupport(true) && player.StopRagdoll(error), "Prepare the idle impact dummy");
-            SkeletalMeshComponent& mesh = test.GetDummy()->GetMesh();
+            Character& dummy = *test.GetDummy();
+            SkeletalMeshComponent& mesh = dummy.GetMesh();
             check(woundBody < mesh.GetRagdoll().GetBodyCount(), "Resolve the wounded body shape");
             uint32_t critical = 0;
             if (CommandLineArgs::GetInteger(L"woundcritical", critical))
@@ -1828,6 +1829,8 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
             bool missingContact = false;
             bool heldExpectedStrength = true;
             bool fellDuringReach = false;
+            unsigned dyingSteps = 0;
+            bool handReactionAfterCutoff = false;
             for (unsigned frame = 0; frame < 690; ++frame)
             {
                 world.Tick(static_cast<float>(PhysicsWorld::FixedDeltaTime));
@@ -1837,6 +1840,16 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
                 const bool sampled = mesh.GetImpactPalmDistance(hit, distance);
                 float supportDistance = 0;
                 const bool supporting = mesh.GetRagdoll().GetWoundSupportDistance(supportDistance);
+                const bool holding = mesh.GetRagdoll().IsHoldingWound();
+                if (dummy.GetLifeState() == CharacterLifeState::Dying)
+                {
+                    if (dyingSteps * PhysicsWorld::FixedDeltaTime >= 2.0)
+                    {
+                        handReactionAfterCutoff = handReactionAfterCutoff || hit >= 0 || mesh.GetImpactReachingHand() >= 0 ||
+                            holding || supporting;
+                    }
+                    ++dyingSteps;
+                }
                 if (supporting)
                 {
                     ++supportSteps;
@@ -1878,7 +1891,7 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
                         std::abs(mesh.GetRagdoll().GetWoundStrength(joint) - minimumStrength) <= .001f;
                     fiveSecondMaximum = PxMax(fiveSecondMaximum, distance);
                     ++heldSteps;
-                    if (mesh.GetRagdoll().IsHoldingWound())
+                    if (holding)
                     {
                         ++lockedSteps;
                     }
@@ -1892,7 +1905,8 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
                 << " forward_bend_deg=" << maximumBend << " fell=" << fellDuringReach << std::endl;
             if (checkSupport)
             {
-                check(expectedSupport ? longestSupport >= 60 : supportSteps == 0,
+                const unsigned minimumSupportSteps = dyingSteps > 0 ? 1 : 60;
+                check(expectedSupport ? longestSupport >= minimumSupportSteps : supportSteps == 0,
                     "The supporting palm follows the leading hand only for a reachable critical wound");
                 float distance = 0;
                 check(!mesh.GetRagdoll().GetWoundSupportDistance(distance), "Release the supporting hand at the end of the gesture");
@@ -1908,7 +1922,12 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
             }
             uint32_t expectedGrip = 1;
             CommandLineArgs::GetInteger(L"woundexpectedgrip", expectedGrip);
-            if (expectedGrip != 0)
+            if (dyingSteps > 0)
+            {
+                check((gripAge >= 0) == (expectedGrip != 0), "The expected grip is acquired or skipped before the dying cutoff");
+                check(!handReactionAfterCutoff, "The dying dummy clears the wound IK target and both hand grips after two seconds");
+            }
+            else if (expectedGrip != 0)
             {
                 check(heldSteps == 300 && !missingContact && fiveSecondMaximum <= .05f && longest >= 300,
                     "Actual palm stays at the moving wound for five seconds from physical contact");
