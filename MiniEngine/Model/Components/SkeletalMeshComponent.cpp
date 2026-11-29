@@ -74,6 +74,8 @@ namespace PARS
             return false;
         }
         std::vector<Math::Matrix4> stretch;
+        candidate.SetJointPdScale(m_Ragdoll.GetJointPdScale());
+        candidate.SetPelvisRotationSupportScale(m_Ragdoll.GetPelvisRotationSupportScale());
         if (IsRagdoll())
         {
             bool hasDrive = false;

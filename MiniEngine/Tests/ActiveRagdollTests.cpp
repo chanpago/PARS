@@ -120,6 +120,13 @@ void RunSupportAnkleDriveTests()
             std::abs(single.damping / baseline.damping - 1.5f) < 1e-5f &&
             ragdoll.GetSupportLoads().ankleDriveScales[1] == 1.0f,
         "A single supporting ankle receives full gain while the swing foot remains unboosted");
+    check(ragdoll.SetJointPdScale(.20f) && ragdoll.UpdateDriveTargets(pose, 0, error),
+        "Apply the full-body PD scale to a loaded ankle");
+    const PxArticulationDrive faded = joints[0]->getDriveParams(PxArticulationAxis::eTWIST);
+    check(std::abs(faded.stiffness / single.stiffness - .20f) < 1e-5f &&
+        std::abs(faded.damping / single.damping - .20f) < 1e-5f,
+        "Both actual ankle PD gains fall to twenty percent of the loaded gains");
+    check(ragdoll.SetJointPdScale(1.0f), "Restore full-body PD strength");
     contacts[0].ankleDriveBoost = 0;
     ragdoll.SetSupportContacts(contacts);
     check(ragdoll.UpdateDriveTargets(pose, 0, error), "Disable ankle gain");
@@ -686,8 +693,11 @@ namespace
     {
         for (bool articulated : {false, true})
         {
-            float verticalSpeed[3] = {}, angularSpeed[3] = {};
-            for (int trial = 0; trial < 3; ++trial)
+            constexpr std::array<float, 5> supportWeights{1.0f, .5f, 0.0f, 1.0f, 1.0f};
+            constexpr std::array<float, 5> rotationScales{1.0f, 1.0f, 1.0f, .5f, 0.0f};
+            std::array<float, 5> verticalSpeed{};
+            std::array<float, 5> angularSpeed{};
+            for (size_t trial = 0; trial < supportWeights.size(); ++trial)
             {
                 PhysicsWorld world;
                 Check(world.Initialize(false), "Initialize weighted support fixture");
@@ -740,8 +750,11 @@ namespace
                     root = actor->is<PxRigidDynamic>();
                     root->setActorFlag(PxActorFlag::eDISABLE_GRAVITY, true);
                 }
-                const float weight = trial == 0 ? 1.0f : trial == 1 ? .5f : 0.0f;
+                const float weight = supportWeights[trial];
                 Check(ragdoll.SetRootSupport(weight, false, error), "Configure Y/rotation support weight");
+                Check(ragdoll.SetPelvisRotationSupportScale(rotationScales[trial]) &&
+                    ragdoll.IsRootAxisSupported(3) == (weight > 0 && rotationScales[trial] > 0),
+                    "Pelvis rotation can be released independently of vertical support");
                 Check(!ragdoll.IsRootAxisSupported(0) && !ragdoll.IsRootAxisSupported(2) &&
                         ragdoll.IsRootAxisSupported(1) == (weight > 0) && ragdoll.GetRootSupportWeight() == weight,
                     "Horizontal axes remain free at every automatic support weight");
@@ -763,7 +776,7 @@ namespace
                     "Full release preserves physical motion and ordinary joint drive enablement");
                 Check(!ragdoll.SetRootSupport(-.1f, false, error) && !ragdoll.IsRootSupported(),
                     "Invalid weight cannot silently re-enable support");
-                Check(ragdoll.SetRootSupported(true, error) && ragdoll.IsRootAxisSupported(0) &&
+                Check(ragdoll.SetPelvisRotationSupportScale(1.0f) && ragdoll.SetRootSupported(true, error) && ragdoll.IsRootAxisSupported(0) &&
                         ragdoll.IsRootAxisSupported(2) && ragdoll.GetRootSupportWeight() == 1,
                     "Explicit manual support restores all root axes");
                 if (articulated)
@@ -792,6 +805,9 @@ namespace
                 "Y support gets weaker with weight and vanishes at zero");
             Check(angularSpeed[0] > angularSpeed[1] && angularSpeed[1] > .01f && angularSpeed[2] < 1e-5f,
                 "Rotation support gets weaker with weight and vanishes at zero");
+            Check(angularSpeed[0] > angularSpeed[3] && angularSpeed[3] > .01f && angularSpeed[4] < 1e-5f &&
+                PxAbs(verticalSpeed[0] - verticalSpeed[3]) < 1e-5f && PxAbs(verticalSpeed[0] - verticalSpeed[4]) < 1e-5f,
+                "Fading only pelvis rotation removes the world torque while retaining vertical support");
         }
         std::puts("PASS: weighted D6/articulation Y and rotation support, free X/Z and release");
     }

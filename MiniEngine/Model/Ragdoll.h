@@ -202,6 +202,11 @@ namespace PARS
         {
             return m_DrivesEnabled;
         }
+        bool SetJointPdScale(float scale);
+        float GetJointPdScale() const
+        {
+            return m_JointPdScale;
+        }
         bool SetArmDriveStrength(float strength);
         // 좌우 팔 배율과 임시 강도를 설정한다. -1은 사용자 기본 강도를 사용한다.
         bool SetArmDriveScales(const std::array<float, 2>& scales, float overrideStrength = -1.0f);
@@ -241,10 +246,15 @@ namespace PARS
         {
             return m_RootSupportWeight;
         }
+        bool SetPelvisRotationSupportScale(float scale);
+        float GetPelvisRotationSupportScale() const
+        {
+            return m_PelvisRotationSupportScale;
+        }
         bool IsRootAxisSupported(unsigned axis) const
         {
             return IsRootSupported() && axis < 6 && !(axis == 1 && m_FootDrivenSupport) &&
-                (m_SupportHorizontal || (axis != 0 && axis != 2));
+                (m_SupportHorizontal || (axis != 0 && axis != 2)) && (axis < 3 || m_PelvisRotationSupportScale > 0.0f);
         }
         float GetRootTargetHeight() const;
         bool IsRootSupported() const
@@ -390,6 +400,8 @@ namespace PARS
         int m_ArticulationRoot = -1;
         int m_SupportBody = -1;
         float m_RootSupportWeight = 0;
+        float m_PelvisRotationSupportScale = 1.0f;
+        float m_JointPdScale = 1.0f;
         float m_ArmDriveStrength = 1.0f;
         float m_ArmDriveOverride = -1.0f;
         std::array<float, 2> m_ArmDriveScales{1.0f, 1.0f};

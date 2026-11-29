@@ -85,6 +85,16 @@ namespace PARS
             return result;
         }
 
+        void BlendControlInertias(const PxArticulationCache& cache, unsigned count, const std::vector<unsigned>& releasedAxes,
+            float supportScale, std::vector<float>& inertias)
+        {
+            const std::vector<float> released = ControlInertias(cache.massMatrix, count, releasedAxes);
+            for (unsigned axis = 6; axis < count; ++axis)
+            {
+                inertias[axis] = released[axis] + supportScale * (inertias[axis] - released[axis]);
+            }
+        }
+
         // M_FF*a_F = (J^T F)_F - w*(G+C)_F - M_FD*a_D를 풀어 자유축의 구동력을 0으로 둔다.
         // 지면 하중은 예상 외력이며 실제 접촉과 관절 PD는 PhysX 솔버가 별도로 처리한다.
         void ResolveFreeAcceleration(const PxArticulationCache& cache, unsigned count,
@@ -480,6 +490,8 @@ namespace PARS
             }
             m_Standby->SetQueryOwner(m_QueryOwner, m_QueryOwnerIsCharacter);
             m_Standby->SetCollisionEnabled(m_CollisionEnabled);
+            m_Standby->SetJointPdScale(m_JointPdScale);
+            m_Standby->SetPelvisRotationSupportScale(m_PelvisRotationSupportScale);
             m_Standby->SetArmDriveStrength(m_ArmDriveStrength);
             m_Standby->SetArmDriveScales(m_ArmDriveScales, m_ArmDriveOverride);
             m_Standby->SetDrivesEnabled(simulate && m_DrivesEnabled);
@@ -507,6 +519,8 @@ namespace PARS
         }
         candidate.SetQueryOwner(m_QueryOwner, m_QueryOwnerIsCharacter);
         candidate.SetCollisionEnabled(m_CollisionEnabled);
+        candidate.SetJointPdScale(m_JointPdScale);
+        candidate.SetPelvisRotationSupportScale(m_PelvisRotationSupportScale);
         candidate.SetArmDriveStrength(m_ArmDriveStrength);
         candidate.SetArmDriveScales(m_ArmDriveScales, m_ArmDriveOverride);
         if (simulate)
@@ -627,6 +641,7 @@ namespace PARS
         }
         PxArticulationCache& cache = *m_ArticulationCache;
         const bool compensate = m_DrivesEnabled && (IsRootSupported() || m_FootDrivenSupport);
+        const bool drivePelvisRotation = compensate && deltaTime > 0 && m_HasSupportTarget && m_PelvisRotationSupportScale > 0.0f;
         const float supportWeight = m_RootSupportWeight;
         const float gravityWeight = m_FootDrivenSupport ? 1.0f : supportWeight;
         const unsigned count = 6 + m_Articulation->getDofs();
@@ -702,7 +717,7 @@ namespace PARS
         if (m_SupportJoint)
         {
             // 활성 제어 중에는 아래 질량행렬 PD가 골반 회전을 담당한다. 두 PD를 중복 적용하지 않는다.
-            const float rotationWeight = supportWeight * GetProjectilePelvisDriveScale();
+            const float rotationWeight = supportWeight * GetProjectilePelvisDriveScale() * m_PelvisRotationSupportScale;
             const PxD6JointDrive rotation = compensate ? PxD6JointDrive() :
                 PxD6JointDrive(PelvisAngularFrequency * PelvisAngularFrequency * rotationWeight,
                     2.0f * PelvisAngularDampingRatio * PelvisAngularFrequency * rotationWeight, PX_MAX_F32 * rotationWeight, true);
@@ -710,7 +725,7 @@ namespace PARS
         }
 
         // 여기서는 골반의 pd보정으로 골반의 회전만 처리한다
-        if (compensate && deltaTime > 0 && m_HasSupportTarget)
+        if (drivePelvisRotation)
         {
             const PxRigidBody* root = m_Bodies[m_ArticulationRoot];
             const PxVec3 error = RotationVector(m_SupportJoint->getDrivePosition().q * root->getGlobalPose().q.getConjugate());
@@ -733,6 +748,7 @@ namespace PARS
         // 각 관절 축을 돌리는데 필요한 "유효 관성"을 계산하는 부분. 이후 관절 PD의 강성,감쇠를 관성에 맞춰 정할 때 사용
         std::vector<float> inertias;
         std::vector<unsigned> freeAxes;
+        std::vector<unsigned> freePelvisRotationAxes;
         if (m_DrivesEnabled)
         {
             // 각 관절에 필요한 토크가 함께 계산됨 이게 바로 관성행렬(질량 행렬 M). 현재 물리자세, 질량, 관성,연결 구조로 행렬을 계산
@@ -777,7 +793,14 @@ namespace PARS
                     }
                 }
             }
-            inertias = ControlInertias(cache.massMatrix, 6 + m_Articulation->getDofs(), freeAxes);
+            inertias = ControlInertias(cache.massMatrix, count, freeAxes);
+            if (IsRootSupported() && m_PelvisRotationSupportScale > 0.0f && m_PelvisRotationSupportScale < 1.0f)
+            {
+                freePelvisRotationAxes = freeAxes;
+                freePelvisRotationAxes.insert(freePelvisRotationAxes.end(), {3u, 4u, 5u});
+                // 골반이 자유롭게 회전할 때 팔다리가 느끼는 관성까지 연속적으로 이어 준다.
+                BlendControlInertias(cache, count, freePelvisRotationAxes, m_PelvisRotationSupportScale, inertias);
+            }
             if (IsRootSupported() && supportWeight < 1)
             {
                 std::vector<unsigned> releasedAxes = freeAxes;
@@ -788,13 +811,7 @@ namespace PARS
                         releasedAxes.push_back(axis);
                     }
                 }
-                const std::vector<float> released = ControlInertias(cache.massMatrix, count, releasedAxes);
-                // Continuous gain approximation between supported and freely responding bases.
-                // Avoid a sudden joint-PD gain change on the frame that support reaches zero.
-                for (unsigned axis = 6; axis < count; ++axis)
-                {
-                    inertias[axis] = released[axis] + supportWeight * (inertias[axis] - released[axis]);
-                }
+                BlendControlInertias(cache, count, releasedAxes, supportWeight, inertias);
             }
         }
         if (compensate)
@@ -810,12 +827,24 @@ namespace PARS
             {
                 contactForce[axis] += horizontalForce[axis];
             }
+            if (!freePelvisRotationAxes.empty())
+            {
+                // 외부 토크가 없는 골반의 각가속도에서 목표 각가속도까지 보간한다.
+                // 같은 가속도로 다리 보상을 계산해야 골반을 고정한 것으로 가정한 토크가 남지 않는다.
+                std::vector<float> freeAcceleration = targetAcceleration;
+                ResolveFreeAcceleration(cache, count, freePelvisRotationAxes, gravityWeight, contactForce, freeAcceleration);
+                for (unsigned axis = 3; axis < 6; ++axis)
+                {
+                    targetAcceleration[axis] = freeAcceleration[axis] +
+                        m_PelvisRotationSupportScale * (targetAcceleration[axis] - freeAcceleration[axis]);
+                }
+            }
             ResolveFreeAcceleration(cache, count, freeAxes, gravityWeight, contactForce, targetAcceleration);
 
             // 이 부분에서 아티큘레이션의 루트 즉, 골반만 먼저 중력보상, 코리올리 원심력보상을 addTorque()로 적용한다.
             // 골반만 따로하는 이유는 골반은 부모 관절이 없으므로, 골반 자체의 월드 회전을 제어하려면 외부 토크를 가해야하기 때문이다.
             // 따라서 골반 토크를 별도로 적용하고, 뒤에서 관절 토크들을 적용하는 구조다.
-            if (deltaTime > 0 && m_HasSupportTarget)
+            if (drivePelvisRotation)
             {
                 // w*(G+C) + M*a - J^T F의 골반 회전 행(3~5)을 월드 공간 토크로 적용한다.
                 // a에는 위에서 구한 골반 PD 보정이 포함된다. 같은 a를 아래 관절 행에도 사용하므로
@@ -929,7 +958,9 @@ namespace PARS
                     stiffness = PxMax(stiffness, 6.0f * effectiveInertia * inverseTime * inverseTime);
                     damping = PxMax(damping, 4.0f * effectiveInertia * inverseTime);
                 }
-                const PxArticulationDrive motor(stiffness, damping, remainingTorque, PxArticulationDriveType::eFORCE);
+                // 착지 보정까지 반영한 최종 PD에 배율을 적용해 별도로 계산한 보상 토크는 보존한다.
+                const PxArticulationDrive motor(stiffness * m_JointPdScale, damping * m_JointPdScale,
+                    remainingTorque * m_JointPdScale, PxArticulationDriveType::eFORCE);
 
                 // 앞서 계산한 관성과 각 축에 대한 pd 구동식으로 motor값에 저장하고 관절 PD모터가 목표(target)을 얼마나 강하게 따라갈지 설정하는 함수
                 m_ArticulationJoints[i]->setDriveParams(AngularAxes[axis], motor);

@@ -441,6 +441,7 @@ namespace PARS
         }
 
     private:
+        bool IsOwnerDying() const;
         bool IsGroundFallActive() const
         {
             return m_BalanceState == CharacterBalanceState::GroundFall || m_BalanceState == CharacterBalanceState::Landed;

@@ -59,16 +59,14 @@ namespace PARS
         }
 
     protected:
-        void SetLifeState(CharacterLifeState state)
-        {
-            m_LifeState = state;
-        }
+        void SetLifeState(CharacterLifeState state);
 
     private:
         CapsuleComponent* m_Capsule;
         CharacterMovementComponent* m_Movement;
         SkeletalMeshComponent* m_Mesh;
         CharacterImpactComponent* m_Impact;
+        double m_DyingElapsed = 0.0;
         bool m_MovementWasEnabled = true;
         bool m_CapsuleWasEnabled = true;
         CharacterLifeState m_LifeState = CharacterLifeState::Alive;

@@ -1,7 +1,20 @@
 ﻿#include "Character.h"
 
+#include <algorithm>
+
 namespace PARS
 {
+    void Character::SetLifeState(CharacterLifeState state)
+    {
+        if (m_LifeState != state)
+        {
+            m_LifeState = state;
+            m_DyingElapsed = 0.0;
+            m_Mesh->GetRagdoll().SetJointPdScale(1.0f);
+            m_Mesh->GetRagdoll().SetPelvisRotationSupportScale(1.0f);
+        }
+    }
+
     bool Character::StartRagdoll(std::string& error)
     {
         return SetPhysicsMode(PhysicsAnimationMode::PassiveRagdoll, error);
@@ -76,6 +89,18 @@ namespace PARS
 
     void Character::FixedTick(float deltaTime)
     {
+        if (m_LifeState == CharacterLifeState::Dying)
+        {
+            constexpr double jointFadeDuration = 5.0;
+            constexpr double pelvisFadeDuration = 0.5;
+            constexpr float finalScale = .20f;
+            m_DyingElapsed = (std::min)(jointFadeDuration, m_DyingElapsed + deltaTime);
+            const float jointRemaining = static_cast<float>(1.0 - m_DyingElapsed / jointFadeDuration);
+            const float pelvisRemaining = static_cast<float>((std::max)(0.0, 1.0 - m_DyingElapsed / pelvisFadeDuration));
+            Ragdoll& ragdoll = m_Mesh->GetRagdoll();
+            ragdoll.SetJointPdScale(finalScale + (1.0f - finalScale) * jointRemaining);
+            ragdoll.SetPelvisRotationSupportScale(pelvisRemaining);
+        }
         SyncRagdollMovement();
         m_Impact->BeginFixedStep(deltaTime);
         Pawn::FixedTick(deltaTime); // 이동을 먼저 처리한 다음 애니메이션과 드라이브 목표를 갱신한다.

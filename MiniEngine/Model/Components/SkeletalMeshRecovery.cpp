@@ -358,9 +358,15 @@ namespace PARS
         return true;
     }
 
+    bool SkeletalMeshComponent::IsOwnerDying() const
+    {
+        const Character* character = dynamic_cast<const Character*>(&GetOwner());
+        return character && character->GetLifeState() == CharacterLifeState::Dying;
+    }
+
     bool SkeletalMeshComponent::UpdateStandingUpAnimation(float deltaTime)
     {
-        if (m_StandingUpAnimationIndex >= m_AnimInstance->GetAnimationCount() ||
+        if (IsOwnerDying() || m_StandingUpAnimationIndex >= m_AnimInstance->GetAnimationCount() ||
             m_StandingIdleAnimationIndex >= m_AnimInstance->GetAnimationCount())
         {
             return true;
@@ -597,7 +603,14 @@ namespace PARS
 
     bool SkeletalMeshComponent::UpdateAutomaticRagdoll(float deltaTime, bool firstHit)
     {
-        if (!m_AutomaticRagdoll)
+        const bool dying = IsOwnerDying();
+        if (dying && IsRagdoll())
+        {
+            // 힘이 남아 있는 동안은 관절 모터가 동작하는 물리 모드를 유지한다.
+            m_KinematicRecoveryTimer.Reset();
+            return IsActiveRagdoll() || SetPhysicsMode(PhysicsAnimationMode::ActiveRagdoll, Vector3(kZero), m_PhysicsError);
+        }
+        if (!m_AutomaticRagdoll && !dying)
         {
             return true;
         }
@@ -617,7 +630,7 @@ namespace PARS
                 m_StandingUpState == StandingUpState::None && m_AirborneFallAnimations.front() != UINT32_MAX &&
                 sample.projectedPointCount == 0 && sample.feet[0].contact.hasSample && sample.feet[1].contact.hasSample &&
                 !sample.feet[0].contact.grounded && !sample.feet[1].contact.grounded;
-            if (!impact && !approaching && !lostFloor && !firstHit)
+            if (!impact && !approaching && !lostFloor && !firstHit && !dying)
             {
                 return true;
             }
@@ -663,7 +676,7 @@ namespace PARS
             {
                 m_FootSupport.RecordImpact(impactPosition / impactWeight);
             }
-            return m_Ragdoll.SetRootSupported(!releaseRoot, m_PhysicsError);
+            return !m_AutomaticRagdoll || m_Ragdoll.SetRootSupported(!releaseRoot, m_PhysicsError);
         }
         // 이번 틱에 발딛기를 포기한 경우도 낙상 경로에 맡겨, 서기 복귀가 먼저 시작되지 않게 한다.
         if (!IsActiveRagdoll() || IsFalling() || IsGroundFallActive() ||

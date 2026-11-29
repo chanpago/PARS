@@ -1658,10 +1658,31 @@ namespace
         world.Tick(4.0f * dt);
         tick(12);
         check(test.GetDummyHealth() == 75, "A lodged arrow and batched steps do not repeat the damage");
+        check(dummy.GetLifeState() == CharacterLifeState::Alive && ragdoll.GetJointPdScale() == 1.0f &&
+            ragdoll.GetPelvisRotationSupportScale() == 1.0f, "A nonlethal hit preserves both drive scales");
         fireAtBody(head);
         expectArrow(head, 0);
+        check(dummy.GetLifeState() == CharacterLifeState::Dying && ragdoll.GetJointPdScale() == 1.0f &&
+            ragdoll.GetPelvisRotationSupportScale() == 1.0f, "The lethal hit starts both fades at full strength");
+        const std::function<void(int, float, float)> checkDyingPd = [&](int steps, float jointScale, float pelvisScale) -> void
+        {
+            tick(steps);
+            report << "dying_pd=" << ragdoll.GetJointPdScale() << " pelvis_rotation=" << ragdoll.GetPelvisRotationSupportScale() << std::endl;
+            check(mesh.IsActiveRagdoll() && ragdoll.AreDrivesEnabled() && ragdoll.IsFinite() &&
+                std::abs(ragdoll.GetJointPdScale() - jointScale) < 1e-5f &&
+                std::abs(ragdoll.GetPelvisRotationSupportScale() - pelvisScale) < 1e-5f, "The two dying fades follow their own durations");
+        };
+        const int halfFadeSteps = static_cast<int>(std::lround(2.5f / dt));
+        const int quarterSecondSteps = static_cast<int>(std::lround(.25f / dt));
+        checkDyingPd(quarterSecondSteps, .96f, .50f);
+        checkDyingPd(quarterSecondSteps, .92f, 0.0f);
+        checkDyingPd(halfFadeSteps - 2 * quarterSecondSteps, .60f, 0.0f);
+        checkDyingPd(halfFadeSteps, .20f, 0.0f);
+        checkDyingPd(60, .20f, 0.0f);
 
         check(test.Reset() && test.GetDummyHealth() == 100, "Reset restores full health");
+        check(dummy.GetLifeState() == CharacterLifeState::Alive && ragdoll.GetJointPdScale() == 1.0f &&
+            ragdoll.GetPelvisRotationSupportScale() == 1.0f, "Reset restores full joint and pelvis strength");
         tick(20);
         fireAtBody(chest);
         expectArrow(chest, 50);

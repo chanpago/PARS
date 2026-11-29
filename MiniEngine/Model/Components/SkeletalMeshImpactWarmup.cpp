@@ -190,7 +190,7 @@ bool SkeletalMeshComponent::UpdateImpactWarmup(float deltaTime, const std::vecto
     impulse.y = 0;
     if (sliding)
     {
-        if (m_ImpactWarmup.landings == 2 || newCapsuleHit || !responses.empty())
+        if (m_ImpactWarmup.landings == 2 || newCapsuleHit || !responses.empty() || IsOwnerDying())
         {
             // 예열 도중 별개의 충격이 들어오면 현재 속도를 인계하고 이번 접촉 전체를 동적 바디에 적용한다.
             return FinishImpactWarmup(false, true);
@@ -232,7 +232,7 @@ bool SkeletalMeshComponent::UpdateImpactWarmup(float deltaTime, const std::vecto
         sample.feet[0].available && sample.feet[0].leg.available && sample.feet[1].available && sample.feet[1].leg.available;
     if (standing && m_ImpactWarmup.wasResting && !projectile && !m_Ragdoll.HasWound() &&
         impulse.magnitude() >= ImpactWarmup::MinimumImpactSpeedChange * sample.totalMass &&
-        BeginImpactWarmup(responses, impulse, capsuleYawSpeed, deltaTime))
+        !IsOwnerDying() && BeginImpactWarmup(responses, impulse, capsuleYawSpeed, deltaTime))
     {
         return AdvanceImpactWarmup(deltaTime);
     }

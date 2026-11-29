@@ -150,6 +150,28 @@ namespace PARS
         return strength * scale * impactScale;
     }
 
+    bool Ragdoll::SetJointPdScale(float scale)
+    {
+        if (!std::isfinite(scale) || scale < 0.0f || scale > 1.0f)
+        {
+            return false;
+        }
+        if (m_JointPdScale != scale)
+        {
+            m_JointPdScale = scale;
+            if (m_DrivesEnabled)
+            {
+                // 아티큘레이션은 같은 물리 스텝의 목표 갱신에서 관절별 관성과 함께 계수를 적용한다.
+                if (!m_Articulation)
+                {
+                    ConfigureD6JointDrives();
+                }
+                WakeBodies();
+            }
+        }
+        return true;
+    }
+
     bool Ragdoll::SetArmDriveScales(const std::array<float, 2>& scales, float overrideStrength)
     {
         if (!std::isfinite(overrideStrength) ||
@@ -262,9 +284,9 @@ namespace PARS
                 PxD6JointDrive motor;
                 if (on)
                 {
-                    // 강성 배율을 낮추면서 감쇠비는 유지한다.
-                    motor = PxD6JointDrive(drive.GetStiffness() * strength, drive.GetDamping() * std::sqrt(strength),
-                        drive.maxTorque * strength, drive.useAcceleration);
+                    const float stiffness = drive.GetStiffness() * strength * m_JointPdScale;
+                    const float damping = drive.GetDamping() * std::sqrt(strength) * m_JointPdScale;
+                    motor = PxD6JointDrive(stiffness, damping, drive.maxTorque * strength * m_JointPdScale, drive.useAcceleration);
                 }
                 m_Joints[i]->setDrive(data.useSlerpDrive ? PxD6Drive::eSLERP : axes[axis], motor);
             }
@@ -751,6 +773,27 @@ namespace PARS
 #endif
     }
 
+    bool Ragdoll::SetPelvisRotationSupportScale(float scale)
+    {
+        if (!std::isfinite(scale) || scale < 0.0f || scale > 1.0f)
+        {
+            return false;
+        }
+        if (m_PelvisRotationSupportScale != scale)
+        {
+            m_PelvisRotationSupportScale = scale;
+            if (IsRootSupported())
+            {
+                if (!m_Articulation || !m_DrivesEnabled)
+                {
+                    ConfigureRootSupportDrives();
+                }
+                WakeBodies();
+            }
+        }
+        return true;
+    }
+
     void Ragdoll::ConfigureRootSupportDrives()
     {
 #if defined(_M_X64)
@@ -772,7 +815,7 @@ namespace PARS
         m_SupportJoint->setDrive(PxD6Drive::eY, m_FootDrivenSupport ? PxD6JointDrive() : position);
         m_SupportJoint->setDrive(PxD6Drive::eZ, m_SupportHorizontal ? position : PxD6JointDrive());
         // Active articulations use the coupled mass-matrix PD in UpdateArticulationDrives.
-        const float rotationWeight = w * GetProjectilePelvisDriveScale();
+        const float rotationWeight = w * GetProjectilePelvisDriveScale() * m_PelvisRotationSupportScale;
         const PxD6JointDrive rotation = m_Articulation ? (m_DrivesEnabled ? PxD6JointDrive() :
             PxD6JointDrive(PelvisAngularFrequency * PelvisAngularFrequency * rotationWeight,
                 2.0f * PelvisAngularDampingRatio * PelvisAngularFrequency * rotationWeight, PX_MAX_F32 * rotationWeight, true)) :
