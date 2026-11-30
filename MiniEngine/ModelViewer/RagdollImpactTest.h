@@ -42,7 +42,7 @@ public:
 
 public:
     bool Initialize(std::shared_ptr<const Model> dummyMesh, const PARS::PhysicsAsset& asset,
-        const PARS::AnimInstance& motionSource, RegisterAnimations registerAnimations, bool patrol);
+        const PARS::AnimInstance& motionSource, RegisterAnimations registerAnimations, bool preparePatrolGroup);
     bool Reset();
     bool SetPatrolEnabled(bool enabled);
     bool SetAutomaticSupport(bool enabled);
@@ -62,6 +62,7 @@ public:
 
 private:
     Dummy* SpawnDummy(const std::shared_ptr<const Model>& model, const PARS::AnimInstance& motionSource);
+    bool PreparePatrolGroup();
     bool ResetDummy(Dummy& dummy, size_t index);
     void DestroyDummiesFrom(size_t first);
     void ClearContactCheck();
@@ -108,7 +109,7 @@ public:
     }
     bool IsPatrolEnabled() const
     {
-        return GetDummyCount() == PatrolDummyCount;
+        return m_PatrolEnabled;
     }
     std::vector<physx::PxRigidDynamic*> GetProjectiles() const;
     std::vector<ImpactProjectileVisual> GetProjectileVisuals() const;
@@ -159,4 +160,5 @@ private:
     bool m_AutomaticSupport = true;
     bool m_BodyImpactCapsuleVisible = true;
     bool m_ContactCheckEnabled = false;
+    bool m_PatrolEnabled = false;
 };

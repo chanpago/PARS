@@ -234,10 +234,11 @@ private:
                 if (m_Health == 0 && GetLifeState() == CharacterLifeState::Alive)
                 {
                     SetLifeState(CharacterLifeState::Dying);
-                    if (m_Test.IsPatrolEnabled())
+                    LocomotionAnimInstance& animation = static_cast<LocomotionAnimInstance&>(GetMesh().GetAnimInstance());
+                    if (animation.IsLocomotionEnabled())
                     {
                         // 낙상 자세를 잡기 전에도 걷기 클립이 다음 보폭으로 진행되지 않게 한다.
-                        GetMesh().GetAnimInstance().SetPlaying(false);
+                        animation.SetPlaying(false);
                     }
                 }
             }
@@ -307,7 +308,7 @@ int RagdollImpactTest::GetDummyHealth(size_t index) const
 }
 
 bool RagdollImpactTest::Initialize(std::shared_ptr<const Model> dummyMesh, const PhysicsAsset& asset,
-    const AnimInstance& motionSource, RegisterAnimations registerAnimations, bool patrol)
+    const AnimInstance& motionSource, RegisterAnimations registerAnimations, bool preparePatrolGroup)
 {
     if (!dummyMesh)
     {
@@ -326,7 +327,7 @@ bool RagdollImpactTest::Initialize(std::shared_ptr<const Model> dummyMesh, const
         return false;
     }
     m_SpawnTransform = dummy->GetActorTransform();
-    return patrol ? SetPatrolEnabled(true) : Reset();
+    return preparePatrolGroup ? PreparePatrolGroup() : Reset();
 }
 
 RagdollImpactTest::Dummy* RagdollImpactTest::SpawnDummy(const std::shared_ptr<const Model>& model, const AnimInstance& motionSource)
@@ -364,38 +365,39 @@ RagdollImpactTest::Dummy* RagdollImpactTest::SpawnDummy(const std::shared_ptr<co
 
 bool RagdollImpactTest::SetPatrolEnabled(bool enabled)
 {
-    Dummy* primary = FindDummy();
+    if (enabled && GetDummyCount() < PatrolDummyCount && !PreparePatrolGroup())
+    {
+        return false;
+    }
+    m_PatrolEnabled = enabled;
+    return true;
+}
+
+bool RagdollImpactTest::PreparePatrolGroup()
+{
+    const Dummy* primary = FindDummy();
     if (!primary)
     {
         return false;
     }
-    if (enabled == IsPatrolEnabled())
+    const SkeletalMeshComponent& mesh = primary->GetMesh();
+    while (GetDummyCount() < PatrolDummyCount)
+    {
+        if (!SpawnDummy(mesh.GetSkeletalMesh(), mesh.GetAnimInstance()))
+        {
+            DestroyDummiesFrom(1);
+            return false;
+        }
+    }
+    if (Reset())
     {
         return true;
     }
-    if (enabled)
-    {
-        const SkeletalMeshComponent& mesh = primary->GetMesh();
-        while (GetDummyCount() < PatrolDummyCount)
-        {
-            if (!SpawnDummy(mesh.GetSkeletalMesh(), mesh.GetAnimInstance()))
-            {
-                DestroyDummiesFrom(1);
-                return false;
-            }
-        }
-        if (Reset())
-        {
-            return true;
-        }
-        const std::string error = m_Message;
-        DestroyDummiesFrom(1);
-        Reset();
-        m_Message = error;
-        return false;
-    }
+    const std::string error = m_Message;
     DestroyDummiesFrom(1);
-    return Reset();
+    Reset();
+    m_Message = error;
+    return false;
 }
 
 bool RagdollImpactTest::Reset()
@@ -434,20 +436,21 @@ bool RagdollImpactTest::ResetDummy(Dummy& dummy, size_t index)
     {
         return false;
     }
-    const bool patrol = IsPatrolEnabled();
+    // 순찰조는 대기 중에도 이동 캡슐과 속도 기반 애니메이션을 유지한다.
+    const bool inPatrolGroup = GetDummyCount() == PatrolDummyCount;
     dummy.GetCharacterMovement().StopMovementImmediately();
-    dummy.GetCharacterMovement().SetTickEnabled(patrol);
-    if (!dummy.GetCapsuleComponent().SetPhysicsEnabled(patrol))
+    dummy.GetCharacterMovement().SetTickEnabled(inPatrolGroup);
+    if (!dummy.GetCapsuleComponent().SetPhysicsEnabled(inPatrolGroup))
     {
         m_Message = u8"더미의 이동 캡슐을 설정하지 못했습니다.";
         return false;
     }
-    static_cast<LocomotionAnimInstance&>(mesh.GetAnimInstance()).SetLocomotionEnabled(patrol);
+    static_cast<LocomotionAnimInstance&>(mesh.GetAnimInstance()).SetLocomotionEnabled(inPatrolGroup);
     const size_t start = index * PatrolOffsets.size() / PatrolDummyCount;
-    const Vector3 origin = patrol ? m_SpawnOrigin + PatrolOffsets[start] : m_SpawnOrigin;
+    const Vector3 origin = inPatrolGroup ? m_SpawnOrigin + PatrolOffsets[start] : m_SpawnOrigin;
     dummy.SetTargetAfter(start);
     AffineTransform spawnTransform = m_SpawnTransform;
-    if (patrol)
+    if (inPatrolGroup)
     {
         const Vector3 heading = PatrolOffsets[(start + 1) % PatrolOffsets.size()] - PatrolOffsets[start];
         spawnTransform.SetBasis(Matrix3::MakeYRotation(std::atan2(float(heading.GetX()), float(heading.GetZ()))));
@@ -467,7 +470,7 @@ bool RagdollImpactTest::ResetDummy(Dummy& dummy, size_t index)
     {
         return false;
     }
-    if (!patrol)
+    if (!inPatrolGroup)
     {
         // 이동 캡슐이 꺼진 정지 더미는 PA의 실제 최하단을 바닥에 맞춘다.
         const float lowest = mesh.GetRagdoll().GetLowestPoint();
@@ -1163,11 +1166,6 @@ void RagdollImpactTest::DrawUI(Character* player)
         Dummy* dummy = FindDummy();
         if (ImGui::CollapsingHeader(u8"더미 상태 및 초기화", ImGuiTreeNodeFlags_DefaultOpen))
         {
-            bool patrol = IsPatrolEnabled();
-            if (ImGui::Checkbox(u8"더미 3명 동시 순찰", &patrol))
-            {
-                SetPatrolEnabled(patrol);
-            }
             if (ImGui::Button(u8"더미 초기화"))
             {
                 Reset();

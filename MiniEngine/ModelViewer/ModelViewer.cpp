@@ -821,6 +821,7 @@ bool ModelViewer::EnterMap(PhysicsDemo::MapId map)
         if (m_ImpactTest)
         {
             m_ImpactTest->SetSpawnOrigin(m_PhysicsDemo->GetDummySpawnOrigin());
+            m_ImpactTest->SetPatrolEnabled(false);
             if (!m_ImpactTest->Reset())
             {
                 m_MapError = m_ImpactTest->GetStatusMessage();
@@ -1219,10 +1220,12 @@ void ModelViewer::LoadAnimationPreview(bool forceRebuild)
         {
             return RegisterRagdollAnimations(dummy, convertedDirectory, forceRebuild, animationModels, shoveClips, shoulderClips, error);
         };
-        uint32_t patrol = IsAutomatedViewerRun() ? 0u : 1u;
+        uint32_t patrol = 0;
         CommandLineArgs::GetInteger(L"dummypatrol", patrol);
+        // 단일 정지 표적을 쓰는 자동 검증 외에는 세 더미를 준비하고, 순찰 입력은 따로 켠다.
+        const bool preparePatrolGroup = !IsAutomatedViewerRun() || patrol != 0;
         if (!m_ImpactTest->Initialize(dummyMesh, *mesh.GetPhysicsAsset(), motionSource,
-            std::move(registerDummyAnimations), patrol != 0))
+            std::move(registerDummyAnimations), preparePatrolGroup) || !m_ImpactTest->SetPatrolEnabled(patrol != 0))
         {
             m_RagdollMessage = m_ImpactTest->GetStatusMessage();
             m_ImpactTest.reset();
@@ -2302,6 +2305,20 @@ void ModelViewer::DrawSettingsPanel()
         if (ImGui::BeginChild("SettingsTabs", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding,
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
+#if defined(_M_X64)
+            if (m_ImpactTest && !(m_Comparison && m_Comparison->IsShowingScene()))
+            {
+                bool patrol = m_ImpactTest->IsPatrolEnabled();
+                if (ImGui::Checkbox(u8"더미 순찰", &patrol))
+                {
+                    m_ImpactTest->SetPatrolEnabled(patrol);
+                }
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip(u8"켜면 더미 3명이 순찰하고, 끄면 제자리에서 대기합니다.");
+                }
+            }
+#endif
             if (ImGui::BeginTabBar("ViewerTabs", ImGuiTabBarFlags_FittingPolicyScroll))
             {
 #if defined(_M_X64)

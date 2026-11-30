@@ -1702,7 +1702,8 @@ namespace
         check(source.SetSettings(originalCapsule, error) && source.SetImpactImpulseSettings(originalImpulse), "Restore the player capsule");
         for (uint32_t map = 0; map < static_cast<uint32_t>(PhysicsDemo::MapId::Count); ++map)
         {
-            check(enterMap(static_cast<PhysicsDemo::MapId>(map)) && test.IsPatrolEnabled(), "Keep the patrol when changing maps");
+            check(enterMap(static_cast<PhysicsDemo::MapId>(map)) && !test.IsPatrolEnabled() && test.GetDummyCount() == 3,
+                "Entering a map starts its three dummies in idle mode");
             std::array<Vector3, 3> start;
             std::array<Vector3, 3> previous;
             std::array<float, 3> travel{};
@@ -1711,6 +1712,20 @@ namespace
             {
                 start[index] = test.GetDummy(index)->GetActorLocation();
             }
+            for (int frame = 0; frame < 60; ++frame)
+            {
+                tick();
+            }
+            for (size_t index = 0; index < start.size(); ++index)
+            {
+                const Character& dummy = *test.GetDummy(index);
+                const AnimInstance& animation = dummy.GetMesh().GetAnimInstance();
+                Vector3 displacement = dummy.GetActorLocation() - start[index];
+                displacement.SetY(0);
+                check(float(Length(displacement)) < .001f && animation.IsPlaying() &&
+                    animation.GetAnimationName(animation.GetCurrentAnimationIndex()) == "Idle", "The dummy waits at its spawn until patrol is enabled");
+            }
+            check(test.SetPatrolEnabled(true), "Enable patrol on this map");
             previous = start;
             float minimumSeparation = (std::numeric_limits<float>::max)();
             float maximumStep = 0;
@@ -1792,6 +1807,31 @@ namespace
         check(test.GetDummyHealth(0) == 100 && test.GetDummyHealth(2) == 100 &&
             float(Length(test.GetDummy(0)->GetActorLocation() - first)) > 1.0f &&
             float(Length(test.GetDummy(2)->GetActorLocation() - third)) > 1.0f, "The other two dummies keep walking at full health");
+        Character& survivor = *test.GetDummy(0);
+        const Vector3 moving = survivor.GetActorLocation();
+        check(test.SetPatrolEnabled(false) && !test.IsPatrolEnabled() && test.GetDummyCount() == 3 &&
+            test.GetDummy(1) == &target && target.GetLifeState() == CharacterLifeState::Dying && test.GetProjectiles() == arrows,
+            "Turn off patrol without resetting the wounded group or its arrow");
+        for (int frame = 0; frame < 30; ++frame)
+        {
+            tick();
+        }
+        const Vector3 stopped = survivor.GetActorLocation();
+        for (int frame = 0; frame < 60; ++frame)
+        {
+            tick();
+        }
+        const AnimInstance& idle = survivor.GetMesh().GetAnimInstance();
+        check(float(Length(stopped - moving)) < .25f && float(Length(survivor.GetActorLocation() - stopped)) < .001f &&
+            idle.GetAnimationName(idle.GetCurrentAnimationIndex()) == "Idle", "A walking dummy stops in place and switches to Idle");
+        check(test.SetPatrolEnabled(true), "Resume the same patrol group");
+        for (int frame = 0; frame < 60; ++frame)
+        {
+            tick();
+        }
+        check(float(Length(survivor.GetActorLocation() - stopped)) > .8f && test.GetDummyHealth(1) == 0 &&
+            target.GetLifeState() == CharacterLifeState::Dying && test.GetProjectiles() == arrows,
+            "The survivor resumes walking and the struck dummy stays down");
         check(test.Reset() && test.GetDummyHealth(1) == 100 && test.GetProjectiles().empty(), "Reset revives the patrol and clears its arrows");
         const Vector3 revived = target.GetActorLocation();
         for (int frame = 0; frame < 60; ++frame)
@@ -1800,17 +1840,6 @@ namespace
         }
         check(float(Length(target.GetActorLocation() - revived)) > .8f &&
             target.GetMesh().GetAnimInstance().IsPlaying(), "The revived dummy walks again");
-        check(test.SetPatrolEnabled(false) && test.GetDummyCount() == 1, "Return to a single idle target");
-        world.CollectGarbage();
-        const Vector3 stationary = test.GetDummy()->GetActorLocation();
-        for (int frame = 0; frame < 60; ++frame)
-        {
-            tick();
-        }
-        const AnimInstance& idle = test.GetDummy()->GetMesh().GetAnimInstance();
-        check(float(Length(test.GetDummy()->GetActorLocation() - stationary)) < .001f &&
-            idle.GetAnimationName(idle.GetCurrentAnimationIndex()) == "Idle", "The idle target stays at its spawn");
-        check(test.SetPatrolEnabled(true) && test.GetDummyCount() == 3, "Re-enable all three patrols");
     }
 
     void ValidateDummyArrowHealth(RagdollImpactTest& test, World& world, Character& player, std::ostream& report,
