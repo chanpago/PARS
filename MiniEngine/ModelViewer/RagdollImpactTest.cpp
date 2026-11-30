@@ -28,6 +28,31 @@ namespace
     constexpr float MinimumArrowLength = .15f;
     constexpr float MaximumArrowLength = 1.5f;
 
+    // 일반 씬 쿼리에서 빠지는 키네마틱 본도 조준과 발사 여유 거리 검사에 같은 형상으로 포함한다.
+    void VisitKinematicDummyShapes(const RagdollImpactTest& test, const Character& shooter,
+        const std::function<void(const PxGeometry&, const PxTransform&)>& visit)
+    {
+        for (size_t slot = 0; slot < test.GetDummyCount(); ++slot)
+        {
+            const Character* dummy = test.GetDummy(slot);
+            if (!dummy || dummy == &shooter || dummy->GetMesh().GetRagdoll().IsSimulating())
+            {
+                continue;
+            }
+            const Ragdoll& ragdoll = dummy->GetMesh().GetRagdoll();
+            for (size_t index = 0; index < ragdoll.GetBodyCount(); ++index)
+            {
+                PxGeometryHolder geometry;
+                PxTransform inBone;
+                PxTransform pose;
+                if (ragdoll.GetBodyCollisionShape(index, geometry, inBone, pose))
+                {
+                    visit(geometry.any(), pose);
+                }
+            }
+        }
+    }
+
     // 각 맵의 더미 생성점을 기준으로 벽과 절벽 안쪽을 도는 순찰로다.
     const std::array<Vector3, 6> PatrolOffsets =
     {
@@ -725,29 +750,15 @@ bool RagdollImpactTest::FireAimed(const Character& player, Vector3 cameraPositio
     {
         closest = sceneHit;
     }
-    // 서 있는 더미의 본은 이동 쿼리에서 빠지므로 조준할 때만 실제 충돌 형상을 검사한다.
-    for (size_t slot = 0; slot < GetDummyCount(); ++slot)
+    VisitKinematicDummyShapes(*this, player, [&](const PxGeometry& geometry, const PxTransform& pose) -> void
     {
-        const Character* dummy = GetDummy(slot);
-        if (!dummy || dummy->GetMesh().GetRagdoll().IsSimulating())
+        PxGeomRaycastHit bodyHit;
+        if (PxGeometryQuery::raycast(eye, ray, geometry, pose, closest.distance, PxHitFlag::eDEFAULT, 1, &bodyHit) &&
+            bodyHit.distance < closest.distance)
         {
-            continue;
+            closest = bodyHit;
         }
-        const Ragdoll& ragdoll = dummy->GetMesh().GetRagdoll();
-        for (size_t index = 0; index < ragdoll.GetBodyCount(); ++index)
-        {
-            PxGeometryHolder geometry;
-            PxTransform inBone;
-            PxTransform pose;
-            PxGeomRaycastHit bodyHit;
-            if (ragdoll.GetBodyCollisionShape(index, geometry, inBone, pose) &&
-                PxGeometryQuery::raycast(eye, ray, geometry.any(), pose, closest.distance, PxHitFlag::eDEFAULT, 1, &bodyHit) &&
-                bodyHit.distance < closest.distance)
-            {
-                closest = bodyHit;
-            }
-        }
-    }
+    });
     // 구의 표면 또는 화살 끝의 충돌 구가 조준점에 닿도록 중심 위치를 보정한다.
     const PxVec3 target = closest.position + closest.normal * GetSelectedProjectileSettings().radius;
     const PxVec3 origin = toPx(player.GetActorLocation()) + PxVec3(0, .15f, 0);
@@ -788,13 +799,32 @@ bool RagdollImpactTest::FireAt(const Character& player, Vector3 target, bool aim
     {
         return PxVec3(float(v.GetX()), float(v.GetY()), float(v.GetZ()));
     };
-    // 카메라에서 보이는 표적이라도 발사 위치 앞이 막혀 있으면 장애물 너머에 구를 생성하지 않는다.
-    if ((aimed || arrow) && physics->SweepSphereDistance(toPx(origin), toPx(muzzle - origin), settings.radius, &player) < clearance - .001f)
-    {
-        m_Message = u8"발사 위치가 막혀 있습니다. 장애물에서 떨어져 발사하세요.";
-        return false;
-    }
     const PxVec3 heading = toPx(direction);
+    if (aimed || arrow)
+    {
+        const PhysicsWorld::SphereSweepPurpose purpose = arrow ? PhysicsWorld::SphereSweepPurpose::ArrowLaunch :
+            PhysicsWorld::SphereSweepPurpose::Gameplay;
+        const PxTransform launch(toPx(origin));
+        const float required = clearance - .001f;
+        float allowed = physics->SweepSphereDistance(launch.p, toPx(muzzle - origin), settings.radius, &player, purpose);
+        if (arrow && allowed >= required)
+        {
+            const PxSphereGeometry tip(settings.radius);
+            VisitKinematicDummyShapes(*this, player, [&](const PxGeometry& geometry, const PxTransform& pose) -> void
+            {
+                PxGeomSweepHit hit;
+                if (PxGeometryQuery::sweep(heading, allowed, tip, launch, geometry, pose, hit, PxHitFlag::eDEFAULT))
+                {
+                    allowed = PxMin(allowed, hit.distance);
+                }
+            });
+        }
+        if (allowed < required)
+        {
+            m_Message = u8"발사 위치가 막혀 있습니다. 장애물에서 떨어져 발사하세요.";
+            return false;
+        }
+    }
     const PxTransform start(toPx(muzzle), arrow ? PxShortestRotation(PxVec3(1, 0, 0), heading) : PxQuat(PxIdentity));
     PxRigidDynamic* projectile = physics->CreateDynamicBody(start, PxSphereGeometry(settings.radius),
         settings.mass, arrow ? "Impact arrow tip" : "Impact sphere");
@@ -816,6 +846,8 @@ bool RagdollImpactTest::FireAt(const Character& player, Vector3 target, bool aim
     if (arrow)
     {
         filter.word3 |= PhysicsWorld::AttachOnContactFilterFlag;
+        // 이동 캡슐이 비행 중인 화살촉을 장애물로 취급하지 않게 한다. 피격과 부착은 솔버 접촉을 사용한다.
+        shape->setFlag(PxShapeFlag::eSCENE_QUERY_SHAPE, false);
     }
     if (aimed)
     {

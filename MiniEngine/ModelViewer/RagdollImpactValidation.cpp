@@ -1880,8 +1880,43 @@ namespace
         tick(20);
         const ImpactProjectileSettings arrow = ImpactProjectileSettings::ArrowDefaults();
         check(test.GetDummyHealth() == 100 && test.SetProjectileSettings(ImpactProjectileType::Arrow, arrow), "Start with full health");
-        fire(dummy.GetActorLocation() + Vector3(2.0f, -dummy.GetCapsuleComponent().GetHalfHeight(), 0), Vector3(kYUnitVector));
+        CapsuleComponent& capsule = dummy.GetCapsuleComponent();
+        check(capsule.SetPhysicsEnabled(true), "Enable the same movement capsule used on patrol");
+        capsule.Move(Vector3(kZero), dt);
+        const Vector3 right = dummy.GetActorTransform().GetX();
+        const Vector3 up(kYUnitVector);
+        const Vector3 heading = Normalize(right - up * .25f);
+        const Vector3 muzzle = dummy.GetActorLocation() + dummy.GetActorTransform().GetZ() * (.85f * capsule.GetRadius()) - up * .25f;
+        const float clearance = player.GetCapsuleComponent().GetRadius() + .15f + arrow.length;
+        const Vector3 origin = muzzle - heading * clearance;
+        const PxVec3 start(origin.GetX(), origin.GetY(), origin.GetZ());
+        const PxVec3 travel = PxVec3(heading.GetX(), heading.GetY(), heading.GetZ()) * clearance;
+        PhysicsWorld& physics = *world.GetPhysicsWorld();
+        check(player.SetActorLocation(origin - up * .15f) &&
+            physics.SweepSphereDistance(start, travel, arrow.radius, &player) < clearance - .01f,
+            "The launch segment enters the movement capsule beside the legs");
+        check(test.FireAimed(player, origin, heading), "Fire through the empty part of the enemy movement capsule");
+        const Vector3 before = dummy.GetActorLocation();
+        capsule.Move(Vector3(kZero), dt);
+        check(float(Length(dummy.GetActorLocation() - before)) < .001f,
+            "The movement capsule stays in place with the flying arrow tip inside it");
         expectArrow(-1, 100);
+
+        check(test.Reset(), "Restore the idle receiver for close-range obstruction checks");
+        PxGeometryHolder thighShape;
+        PxTransform inBone;
+        PxTransform thighPose;
+        check(ragdoll.GetBodyCollisionShape(thigh, thighShape, inBone, thighPose), "Locate the animated thigh collider");
+        const Vector3 thighCenter(thighPose.p.x, thighPose.p.y, thighPose.p.z);
+        check(player.SetActorLocation(thighCenter - right * .5f - up * .15f) &&
+            !test.FireAimed(player, thighCenter + right * 1.5f, right) && test.GetProjectiles().empty(),
+            "A nearby animated thigh blocks the launch toward a distant aim point");
+        PxRigidStatic* wall = physics.CreateStaticBox(PxTransform(start + travel * .35f), PxVec3(.08f), "Arrow muzzle obstruction");
+        check(wall != nullptr, "Place a wall in the clear launch segment");
+        const bool blocked = player.SetActorLocation(origin - up * .15f) &&
+            !test.FireAimed(player, muzzle + heading * .1f, heading) && test.GetProjectiles().empty();
+        wall->release();
+        check(blocked, "A nearby wall blocks the arrow before it spawns");
         fireAtBody(thigh);
         expectArrow(thigh, 75);
         world.Tick(4.0f * dt);

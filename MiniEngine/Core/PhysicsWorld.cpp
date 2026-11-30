@@ -1355,7 +1355,7 @@ float PhysicsWorld::SweepSphereDistance(const PxVec3& origin, const PxVec3& disp
     m_Scene->sweep(geometry, pose, direction, distance, hit, PxHitFlag::eDEFAULT,
         PxQueryFilterData(PxQueryFlag::eSTATIC | PxQueryFlag::eDYNAMIC | PxQueryFlag::ePREFILTER), &filter);
     float allowed = hit.hasBlock ? PxClamp(hit.block.distance, 0.0f, distance) : distance;
-    if (filter.cameraProbe)
+    if (purpose != SphereSweepPurpose::Gameplay)
     {
         return allowed;
     }

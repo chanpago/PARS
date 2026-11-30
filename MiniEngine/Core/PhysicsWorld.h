@@ -95,7 +95,8 @@ public:
     enum class SphereSweepPurpose : uint8_t
     {
         Gameplay,
-        Camera
+        Camera,
+        ArrowLaunch
     };
 
     struct CapsuleMoveResult
@@ -197,7 +198,7 @@ public:
     // 수신 정책이 켜진 캐릭터 PA만 수집한다. 여러 바디와 초기 겹침도 누락하지 않는다.
     void SweepCharacterCapsule(const physx::PxTransform& pose, float radius, float halfLength,
         const physx::PxVec3& displacement, const void* ignoredOwner, std::vector<PhysicsCapsuleHit>& hits) const;
-    // 구형 프로브의 이동 가능 거리(m). 카메라는 다른 캐릭터의 이동 캡슐과 PA도 통과한다.
+    // 구 스윕의 이동 가능 거리(m). 이동 캡슐은 일반 게임플레이 쿼리에만 포함하고 카메라는 PA도 통과한다.
     float SweepSphereDistance(const physx::PxVec3& origin, const physx::PxVec3& displacement,
         float radius, const void* ignoredOwner = nullptr, SphereSweepPurpose purpose = SphereSweepPurpose::Gameplay) const;
     // 변위 길이 안의 가장 가까운 표면. 자기 Actor와 트리거는 제외한다.
