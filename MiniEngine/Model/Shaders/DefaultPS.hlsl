@@ -51,6 +51,7 @@ cbuffer GlobalConstants : register(b1)
     float IBLBias;
     uint EnableDirectionalLight;
     float IBLIntensity;
+    uint EnableJointDebugColors;
 }
 
 struct VSOutput
@@ -286,7 +287,7 @@ float4 main(VSOutput vsOutput, bool isFrontFace : SV_IsFrontFace) : SV_Target0
     // TODO: Shade each light using Forward+ tiles
 
     // 조명이나 텍스처에 가려지지 않는 후보 색을 사용하고, 발목 경계만 부드럽게 잇는다.
-    float debugWeight = smoothstep(0.25, 0.65, vsOutput.debugColor.a);
+    float debugWeight = EnableJointDebugColors != 0 ? smoothstep(0.25, 0.65, vsOutput.debugColor.a) : 0.0;
     float3 debugColor = vsOutput.debugColor.rgb / max(vsOutput.debugColor.a, 1e-5);
     return float4(lerp(colorAccum, debugColor, debugWeight), baseColor.a);
 }

@@ -29,6 +29,10 @@ namespace
     constexpr PxU32 RecoveryCaptureColor = 0xff33dd77;
     constexpr PxU32 RecoveryCenterColor = 0xff126337;
     constexpr PxU32 RecoveryTargetColor = 0xffeeffff;
+    constexpr float CaptureFillLift = .006f;
+    constexpr float ReachFillLift = .01f;
+    constexpr float CaptureOutlineLift = .009f;
+    constexpr float ReachOutlineLift = .012f;
     constexpr PxU32 LandingCandidateColor = 0xffff0000;
     constexpr const char* LegSideLabels[] = {u8"왼쪽", u8"오른쪽"};
     constexpr const char* LegJointLabels[] = {u8"고관절", u8"무릎", u8"발목"};
@@ -88,7 +92,7 @@ namespace
 
     template <typename Primitive>
     void AppendVisibleRecoveryRegions(std::vector<Primitive>& primitives, const PARS::FootstepRecoverySnapshot& recovery,
-        float captureLift, float reachLift)
+        float captureLift, float reachLift, bool includeCrossReach)
     {
         // 검정은 고관절 도달 원에서 지지발 쪽 최소 간격을 제외한 범위다.
         AppendRegion(primitives, recovery.normalReach.BuildPolygon(), RecoveryModeColors[NormalModeIndex], reachLift);
@@ -96,7 +100,7 @@ namespace
         {
             AppendRegion(primitives, piece, RecoveryCaptureColor, captureLift);
         }
-        if (ShowCrossReachRegions(recovery))
+        if (includeCrossReach && ShowCrossReachRegions(recovery))
         {
             for (size_t mode = static_cast<size_t>(PARS::FootstepMode::FrontCross); mode < recovery.reachable.size(); ++mode)
             {
@@ -551,6 +555,11 @@ namespace
         Line(lines, point - Vector3(0, 0, radius), point + Vector3(0, 0, radius), color);
     }
 
+    void LandingPoint(std::vector<PxDebugLine>& lines, const PxVec3& position)
+    {
+        Point(lines, ToMath(position + PxVec3(0, .025f, 0)), RecoveryTargetColor, .04f);
+    }
+
     void LandingFoot(std::vector<PxDebugLine>& lines, const PARS::FootSoleSample& foot, const PxTransform& target)
     {
         const float halfWidth = (foot.corners[1] - foot.corners[0]).magnitude() * .5f;
@@ -586,6 +595,30 @@ namespace
         lines.emplace_back(target.transform(PxVec3(halfWidth * .5f, 0, halfLength * .3f)) + offset, tip, LandingFootColor);
     }
 
+    void AppendMovingFootLandings(const PARS::SkeletalMeshComponent& mesh, std::vector<PxDebugLine>& lines, bool markCenter)
+    {
+        const PARS::FootSupportSnapshot& sample = mesh.GetFootSupport().GetSnapshot();
+        const PARS::FootstepIKSnapshot& ik = mesh.GetFootstepIKSnapshot();
+        for (size_t side = 0; side < sample.footstep.feet.size(); ++side)
+        {
+            const PARS::FootstepCommand& command = sample.footstep.feet[side];
+            if (!command.IsInProgress() || !command.target.valid)
+            {
+                continue;
+            }
+            if (markCenter)
+            {
+                // 이번 틱에 새 후보가 없어도 이동발에 저장된 지면 착지점을 표시한다.
+                LandingPoint(lines, command.target.position);
+            }
+            if (ik.status == PARS::FootstepIKStatus::Applied && ik.revision == sample.contactRevision && ik.legs[side].valid)
+            {
+                const PxTransform target(command.target.position, ik.legs[side].requestedSole.q);
+                LandingFoot(lines, sample.feet[side], target);
+            }
+        }
+    }
+
     void ProjectionMarker(std::vector<PxDebugLine>& lines, Vector3 point, PxU32 color, bool bold)
     {
         constexpr float radius = .025f;
@@ -604,6 +637,40 @@ namespace
                 Line(lines, point + Vector3(std::cos(a) * ringRadius, 0, std::sin(a) * ringRadius),
                     point + Vector3(std::cos(b) * ringRadius, 0, std::sin(b) * ringRadius), color);
             }
+        }
+    }
+
+    void AppendCurrentCom(std::vector<PxDebugLine>& lines, const PxVec3& currentCom,
+        const PARS::FootSupportSnapshot& sample, bool showSupportZone)
+    {
+        const Vector3 center = ToMath(currentCom);
+        Point(lines, center, ComColor, .025f);
+        Line(lines, center - Vector3(0, .025f, 0), center + Vector3(0, .025f, 0), ComColor);
+        if (!sample.hasComProjection)
+        {
+            return;
+        }
+        const Vector3 projected(currentCom.x, sample.projectedCenterOfMass.y, currentCom.z);
+        Line(lines, center, projected, ComColor);
+        if (showSupportZone)
+        {
+            const bool inside = PARS::IsInsideFootSupportHull(sample.hull, currentCom);
+            const PxU32 color = sample.hull.empty() ? UnknownColor : inside ? HitColor : OutsideColor;
+            ProjectionMarker(lines, projected, color, sample.hull.empty() || !inside);
+        }
+        else
+        {
+            Point(lines, projected, ComColor, .035f);
+        }
+    }
+
+    void AppendPredictedCom(std::vector<PxDebugLine>& lines, const PARS::FootstepSnapshot& step)
+    {
+        if (step.hasPrediction)
+        {
+            const Vector3 predicted = ToMath(step.predictedCom);
+            Line(lines, ToMath(step.startCom.origin), predicted, PredictionColor);
+            ProjectionMarker(lines, predicted, PredictionColor, false);
         }
     }
 
@@ -942,14 +1009,14 @@ void FootSoleDebug::BuildLines(const PARS::SkeletalMeshComponent& mesh, std::vec
     const PARS::FootstepRecoverySnapshot* recovery = VisibleRecovery(mesh);
     if (m_ShowRecoveryRegions && recovery)
     {
-        AppendVisibleRecoveryRegions(lines, *recovery, .009f, .012f);
+        AppendVisibleRecoveryRegions(lines, *recovery, CaptureOutlineLift, ReachOutlineLift, true);
         if (recovery->status != PARS::FootstepRecoveryStatus::Unavailable)
         {
             ProjectionMarker(lines, ToMath(recovery->captureCenter + PxVec3(0, .02f, 0)), RecoveryCenterColor, false);
         }
         if (recovery->hasTarget)
         {
-            Point(lines, ToMath(recovery->target + PxVec3(0, .025f, 0)), RecoveryTargetColor, .04f);
+            LandingPoint(lines, recovery->target);
         }
         if (recovery->predictionTime > 0)
         {
@@ -1010,17 +1077,7 @@ void FootSoleDebug::BuildLines(const PARS::SkeletalMeshComponent& mesh, std::vec
     }
     if (m_ShowCenterOfMass && hasCurrentCom)
     {
-        const Vector3 center = currentCenter;
-        Point(lines, center, ComColor, .025f);
-        Line(lines, center - Vector3(0, .025f, 0), center + Vector3(0, .025f, 0), ComColor);
-        if (sample.hasComProjection)
-        {
-            const Vector3 projected(currentCom.x, sample.projectedCenterOfMass.y, currentCom.z);
-            const bool inside = PARS::IsInsideFootSupportHull(sample.hull, currentCom);
-            const PxU32 color = sample.hull.empty() ? UnknownColor : inside ? HitColor : OutsideColor;
-            Line(lines, center, projected, ComColor);
-            ProjectionMarker(lines, projected, color, sample.hull.empty() || !inside);
-        }
+        AppendCurrentCom(lines, currentCom, sample, true);
     }
     if (m_ShowLandingComClamp && hasCurrentCom)
     {
@@ -1050,19 +1107,7 @@ void FootSoleDebug::BuildLines(const PARS::SkeletalMeshComponent& mesh, std::vec
     }
     if (m_ShowLandingFoot)
     {
-        const PARS::FootstepSnapshot& step = sample.footstep;
-        const PARS::FootstepIKSnapshot& ik = mesh.GetFootstepIKSnapshot();
-        for (size_t side = 0; side < step.feet.size(); ++side)
-        {
-            const PARS::FootstepCommand& command = step.feet[side];
-            if (command.IsInProgress() && ik.status == PARS::FootstepIKStatus::Applied &&
-                ik.revision == sample.contactRevision && ik.legs[side].valid)
-            {
-                // 발마다 마지막 착지점을 보존하며 이동 궤적의 높이는 포함하지 않는다.
-                const PxTransform target(command.target.position, ik.legs[side].requestedSole.q);
-                LandingFoot(lines, sample.feet[side], target);
-            }
-        }
+        AppendMovingFootLandings(mesh, lines, false);
     }
     if (m_ShowFootstep)
     {
@@ -1095,11 +1140,7 @@ void FootSoleDebug::BuildLines(const PARS::SkeletalMeshComponent& mesh, std::vec
             Line(lines, ToMath(referenceHull[i]), ToMath(referenceHull[(i + 1) % referenceHull.size()]), 0xff88bbff);
         }
         const PARS::FootstepSnapshot& step = sample.footstep;
-        if (step.hasPrediction)
-        {
-            Line(lines, ToMath(step.startCom.origin), ToMath(step.predictedCom), PredictionColor);
-            ProjectionMarker(lines, ToMath(step.predictedCom), PredictionColor, false);
-        }
+        AppendPredictedCom(lines, step);
         for (size_t side = 0; side < sample.feet.size(); ++side)
         {
             const PARS::FootContactSample& contact = sample.feet[side].contact;
@@ -1186,7 +1227,39 @@ void FootSoleDebug::BuildRegionTriangles(const PARS::SkeletalMeshComponent& mesh
     {
         return;
     }
-    AppendVisibleRecoveryRegions(triangles, *recovery, .006f, .01f);
+    AppendVisibleRecoveryRegions(triangles, *recovery, CaptureFillLift, ReachFillLift, true);
+}
+
+void FootSoleDebug::BuildLandingPlanOverlay(const PARS::SkeletalMeshComponent& mesh,
+    std::vector<PxDebugTriangle>& triangles, std::vector<PxDebugLine>& lines)
+{
+    const PARS::FootstepRecoverySnapshot* recovery = VisibleRecovery(mesh);
+    if (recovery)
+    {
+        AppendVisibleRecoveryRegions(triangles, *recovery, CaptureFillLift, ReachFillLift, false);
+        AppendVisibleRecoveryRegions(lines, *recovery, CaptureOutlineLift, ReachOutlineLift, false);
+    }
+    const PARS::FootSupportSnapshot& sample = mesh.GetFootSupport().GetSnapshot();
+    Vector3 currentCenter(kZero);
+    float totalMass = 0;
+    if (mesh.GetRagdoll().GetCenterOfMass(currentCenter, totalMass))
+    {
+        AppendCurrentCom(lines, ToPx(currentCenter), sample, false);
+    }
+    const PARS::FootstepSnapshot& step = sample.footstep;
+    AppendPredictedCom(lines, step);
+    if (step.IsInProgress())
+    {
+        AppendMovingFootLandings(mesh, lines, true);
+    }
+    else if (step.needsStep && step.requestedFoot >= 0 && step.requestedFoot < static_cast<int>(step.feet.size()))
+    {
+        const size_t side = static_cast<size_t>(step.requestedFoot);
+        if (step.candidates[side].valid && !step.feet[side].justLanded)
+        {
+            LandingPoint(lines, step.candidates[side].position);
+        }
+    }
 }
 
 namespace

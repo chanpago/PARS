@@ -377,6 +377,12 @@ public:
     {
         return true;
     }
+#if defined(_M_X64)
+    bool IsEngineOverlayVisible() const override
+    {
+        return !m_ShowLandingPlanOnly || m_MapSelectionVisible || (m_Comparison && m_Comparison->IsShowingScene());
+    }
+#endif
 
 private:
     void SetPlayerFootDebugVisible(bool visible);
@@ -438,6 +444,7 @@ private:
     bool m_SponzaStarted = false;
 #if defined(_M_X64)
     bool m_ContactOverlayVisible = false;
+    bool m_ShowLandingPlanOnly = false;
     bool m_WasComparing = false;
     bool m_PreComparisonFreeCamera = false;
     bool m_MapSelectionVisible = false;
@@ -2304,16 +2311,25 @@ void ModelViewer::DrawSettingsPanel()
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
 #if defined(_M_X64)
-            if (m_ImpactTest && !(m_Comparison && m_Comparison->IsShowingScene()))
+            if (m_PhysicsDemo && !(m_Comparison && m_Comparison->IsShowingScene()))
             {
-                bool patrol = m_ImpactTest->IsPatrolEnabled();
-                if (ImGui::Checkbox(u8"더미 순찰", &patrol))
+                if (ImGui::Button(m_ShowLandingPlanOnly ? u8"기존 디버그 표시로 돌아가기###RecoveryRegionsOnly" :
+                    u8"초록·검정 영역·착지점·COM만 보기###RecoveryRegionsOnly"))
                 {
-                    m_ImpactTest->SetPatrolEnabled(patrol);
+                    m_ShowLandingPlanOnly = !m_ShowLandingPlanOnly;
                 }
-                if (ImGui::IsItemHovered())
+                ImGui::SetItemTooltip(u8"노란 십자는 현재 COM, 청록색 원은 발딛기 시작 판단에 쓰는 예측 COM입니다.");
+                if (m_ImpactTest)
                 {
-                    ImGui::SetTooltip(u8"켜면 더미들이 순찰하고, 끄면 제자리에서 대기합니다.");
+                    bool patrol = m_ImpactTest->IsPatrolEnabled();
+                    if (ImGui::Checkbox(u8"더미 순찰", &patrol))
+                    {
+                        m_ImpactTest->SetPatrolEnabled(patrol);
+                    }
+                    if (ImGui::IsItemHovered())
+                    {
+                        ImGui::SetTooltip(u8"켜면 더미들이 순찰하고, 끄면 제자리에서 대기합니다.");
+                    }
                 }
             }
 #endif
@@ -2372,7 +2388,7 @@ void ModelViewer::RenderUI(GraphicsContext& context)
         DrawMapSelection();
         return;
     }
-    if (m_ContactOverlayVisible && m_ImpactTest && !(m_Comparison && m_Comparison->IsShowingScene()))
+    if (!m_ShowLandingPlanOnly && m_ContactOverlayVisible && m_ImpactTest && !(m_Comparison && m_Comparison->IsShowingScene()))
     {
         m_ImpactTest->DrawContactOverlay(m_SceneOrigin, m_SceneSize);
     }
@@ -2546,7 +2562,10 @@ void ModelViewer::RenderScene(void)
         m_PhysicsDemo->Render(gfxContext, m_Camera, viewport, scissor, comparing);
         if (!hasModels)
         {
-            m_PhysicsDemo->RenderCapsules(gfxContext, m_Camera, viewport, scissor);
+            if (!m_ShowLandingPlanOnly || comparing)
+            {
+                m_PhysicsDemo->RenderCapsules(gfxContext, m_Camera, viewport, scissor);
+            }
             gfxContext.Finish();
             return;
         }
@@ -2607,6 +2626,9 @@ void ModelViewer::RenderScene(void)
         globals.CameraPos = m_Camera.GetPosition();
         globals.SunDirection = SunDirection;
         globals.SunIntensity = Vector3(Scalar(g_SunLightIntensity));
+#if defined(_M_X64)
+        globals.EnableJointDebugColors = !m_ShowLandingPlanOnly || comparing;
+#endif
         if (physicsScene)
         {
             globals.EnableDirectionalLight = 1;
@@ -2684,25 +2706,46 @@ void ModelViewer::RenderScene(void)
     }
 
 #if defined(_M_X64)
-    if (m_PhysicsDemo && !(m_Comparison && m_Comparison->IsShowingScene()))
+    if (m_PhysicsDemo && !comparing)
     {
-        m_PhysicsDemo->RenderCapsules(gfxContext, m_Camera, viewport, scissor);
-        std::vector<physx::PxDebugTriangle> regions;
-        std::vector<physx::PxDebugLine> lines;
+        if (!m_ShowLandingPlanOnly)
+        {
+            m_PhysicsDemo->RenderCapsules(gfxContext, m_Camera, viewport, scissor);
+        }
         if (m_ImpactTest)
         {
             m_PhysicsDemo->RenderProjectiles(gfxContext, m_Camera, viewport, scissor, m_ImpactTest->GetProjectileVisuals());
-            m_ImpactTest->BuildLines(lines);
-            if (PARS::Character* dummy = m_ImpactTest->GetDummy())
+        }
+        std::vector<physx::PxDebugTriangle> regions;
+        std::vector<physx::PxDebugLine> lines;
+        const PARS::Character* dummy = m_ImpactTest ? m_ImpactTest->GetDummy() : nullptr;
+        const PARS::Character* player = GetPreviewCharacter();
+        if (m_ShowLandingPlanOnly)
+        {
+            for (const PARS::Character* character : {dummy, player})
+            {
+                if (character)
+                {
+                    FootSoleDebug::BuildLandingPlanOverlay(character->GetMesh(), regions, lines);
+                }
+            }
+        }
+        else
+        {
+            if (m_ImpactTest)
+            {
+                m_ImpactTest->BuildLines(lines);
+            }
+            if (dummy)
             {
                 m_DummyFootSoles.BuildRegionTriangles(dummy->GetMesh(), regions);
                 m_DummyFootSoles.BuildLandingCandidateLines(dummy->GetMesh(), lines);
             }
-        }
-        if (PARS::Character* character = GetPreviewCharacter())
-        {
-            m_PlayerFootSoles.BuildLines(character->GetMesh(), lines);
-            m_PlayerFootSoles.BuildLandingCandidateLines(character->GetMesh(), lines);
+            if (player)
+            {
+                m_PlayerFootSoles.BuildLines(player->GetMesh(), lines);
+                m_PlayerFootSoles.BuildLandingCandidateLines(player->GetMesh(), lines);
+            }
         }
         m_PhysicsDemo->RenderDebugTriangles(gfxContext, m_Camera, viewport, scissor, regions);
         m_PhysicsDemo->RenderDebugLines(gfxContext, m_Camera, viewport, scissor, lines, true);

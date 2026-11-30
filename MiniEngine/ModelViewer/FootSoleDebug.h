@@ -23,6 +23,8 @@ public:
     void BuildLandingCandidateLines(const PARS::SkeletalMeshComponent& mesh, std::vector<physx::PxDebugLine>& lines) const;
     void BuildRegionTriangles(const PARS::SkeletalMeshComponent& mesh,
         std::vector<physx::PxDebugTriangle>& triangles) const;
+    static void BuildLandingPlanOverlay(const PARS::SkeletalMeshComponent& mesh,
+        std::vector<physx::PxDebugTriangle>& triangles, std::vector<physx::PxDebugLine>& lines);
 
 public:
     uint32_t GetLegContacts(PARS::SkeletalMeshComponent* dummy, std::string& text) const;

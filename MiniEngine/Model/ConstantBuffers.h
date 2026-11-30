@@ -71,4 +71,5 @@ public:
     float IBLBias;
     uint32_t EnableDirectionalLight = 0;
     float IBLIntensity = 1.0f;
+    uint32_t EnableJointDebugColors = 1;
 };

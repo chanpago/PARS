@@ -42,11 +42,17 @@ namespace GameCore
         // Optional UI (overlay) rendering pass.  This is LDR.  The buffer is already cleared.
         virtual void RenderUI( class GraphicsContext& ) {};
 
+    public:
         // Opt in to the Win32/DX12 ImGui overlay and shared mouse cursor.
         virtual bool UsesImGui() const { return false; }
 
         // Override this in applications that use DirectX Raytracing to require a DXR-capable device.
         virtual bool RequiresRaytracingSupport() const { return false; }
+
+        virtual bool IsEngineOverlayVisible() const
+        {
+            return true;
+        }
     };
 }
 
