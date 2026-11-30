@@ -198,6 +198,22 @@ namespace PARS
         return m_MotionDatabase->groups[index].range;
     }
 
+    bool AnimInstance::HoldPose(std::vector<GraphNode> pose)
+    {
+        if (!m_Skeleton || pose.size() != m_Skeleton->m_NumNodes)
+        {
+            return false;
+        }
+        // 클립 선택을 해제해 다음 물리 틱에도 전달받은 로컬 자세를 그대로 사용한다.
+        m_CurrentClip = UINT32_MAX;
+        m_Playing = false;
+        m_Time = 0.0f;
+        m_BlendSource.clear();
+        m_AdvanceBlendSource = false;
+        m_Pose = std::move(pose);
+        return true;
+    }
+
     void AnimInstance::Stop()
     {
         m_Playing = false;
@@ -292,7 +308,7 @@ namespace PARS
 
     void AnimInstance::EvaluatePose()
     {
-        if (!m_Skeleton)
+        if (!m_Skeleton || m_CurrentClip == UINT32_MAX)
         {
             return;
         }

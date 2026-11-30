@@ -321,7 +321,7 @@ namespace PARS
         // clip에서 키프레임 데이터와 시간 간격 정보를 읽어와서 두 프레임 사이의 비율을 계산하고 m_pose에 저장
         // 낙상·기상 중에는 해당 클립의 시간을 진행하고 일반 이동 클립 선택은 복귀 후 재개한다.
         m_AnimInstance->UpdateAnimation(deltaTime, !IsFalling() && !IsGroundFallActive() &&
-            m_StandingUpState == StandingUpState::None);
+            m_StandingUpState == StandingUpState::None && !IsOwnerDying());
 
         if (IsActiveRagdoll())
         {

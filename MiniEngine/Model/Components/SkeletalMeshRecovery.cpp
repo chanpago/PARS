@@ -206,7 +206,8 @@ namespace PARS
 
     void SkeletalMeshComponent::UpdateImpactFlail(bool triggerReaction, float deltaTime)
     {
-        if (IsFalling() || IsGroundFallActive() || m_StandingUpState != StandingUpState::None)
+        if (IsFalling() || IsGroundFallActive() || m_StandingUpState != StandingUpState::None ||
+            m_AnimInstance->GetCurrentAnimationIndex() == UINT32_MAX)
         {
             m_ImpactFlail = {};
             return;
@@ -298,6 +299,15 @@ namespace PARS
 
     bool SkeletalMeshComponent::UpdateFallingAnimation(float deltaTime)
     {
+        if (IsOwnerDying())
+        {
+            const uint32_t clip = m_AnimInstance->GetCurrentAnimationIndex();
+            if (clip != UINT32_MAX && (IsGroundFallActive() || IsFalling() || IsFallingClip(clip) || IsAirborneFallClip(clip)))
+            {
+                return HoldDyingPose(false);
+            }
+            return true;
+        }
         if (IsFalling())
         {
             // 공중에서 선택한 루프는 실제 지면 접촉까지 같은 재생 시계로 진행한다.
@@ -364,9 +374,45 @@ namespace PARS
         return character && character->GetLifeState() == CharacterLifeState::Dying;
     }
 
+    bool SkeletalMeshComponent::HoldDyingPose(bool releasingHands)
+    {
+        std::vector<GraphNode> physicalPose;
+        if (!CapturePhysicalPose(physicalPose))
+        {
+            m_PhysicsError = "Cannot capture the dying character's physical pose.";
+            return false;
+        }
+        if (releasingHands && m_AnimInstance->GetCurrentAnimationIndex() == UINT32_MAX)
+        {
+            // 몸은 낙상 때 잡은 목표를 유지하고, 양팔만 손 고정을 풀기 직전의 실제 관절각을 이어받는다.
+            std::vector<GraphNode> heldPose = m_AnimInstance->GetPose();
+            for (const FallArmSetup& arm : m_FallArmSetups)
+            {
+                for (int node : {arm.clavicleNode, arm.shoulderNode, arm.elbowNode, arm.handNode})
+                {
+                    if (node >= 0 && static_cast<size_t>(node) < physicalPose.size())
+                    {
+                        heldPose[node] = physicalPose[node];
+                    }
+                }
+            }
+            physicalPose.swap(heldPose);
+        }
+        if (!m_AnimInstance->HoldPose(std::move(physicalPose)))
+        {
+            m_PhysicsError = "Cannot hold the dying character's physical pose.";
+            return false;
+        }
+        m_ImpactFlail = {};
+        ResetCrossStepPlayback();
+        // 물리 속도는 보존하고 목표 교체가 한 틱의 큰 각속도로 계산되는 것만 막는다.
+        m_Ragdoll.ResetDriveTargetHistory();
+        return true;
+    }
+
     bool SkeletalMeshComponent::UpdateStandingUpAnimation(float deltaTime)
     {
-        if (IsOwnerDying() || m_StandingUpAnimationIndex >= m_AnimInstance->GetAnimationCount() ||
+        if (m_StandingUpAnimationIndex >= m_AnimInstance->GetAnimationCount() ||
             m_StandingIdleAnimationIndex >= m_AnimInstance->GetAnimationCount())
         {
             return true;
@@ -531,7 +577,7 @@ namespace PARS
             return false;
         }
         // 정렬된 액터 좌표계에서 실제 물리 자세를 다시 표현해 전환 순간의 월드 자세를 보존한다.
-        if (!CaptureRecoveryBlendSource())
+        if (!CapturePhysicalPose(m_RecoveryBlendSource))
         {
             GetOwner().SetActorTransform(previousTransform);
             m_PhysicsError = "Cannot capture the fallen pose for kinematic standing-up.";
@@ -729,7 +775,7 @@ namespace PARS
         // 현재 양발 중점에 애니메이션 양발 중점을 맞추며 높이 차이도 루트에 반영한다.
         const Vector3 previousLocation = GetOwner().GetActorLocation();
         GetOwner().SetActorLocation(previousLocation + offset);
-        if (!CaptureRecoveryBlendSource())
+        if (!CapturePhysicalPose(m_RecoveryBlendSource))
         {
             GetOwner().SetActorLocation(previousLocation);
             m_PhysicsError = "Cannot capture the physical pose for kinematic recovery.";
@@ -842,7 +888,7 @@ namespace PARS
         m_Ragdoll.SetSupportContacts({});
     }
 
-    bool SkeletalMeshComponent::CaptureRecoveryBlendSource()
+    bool SkeletalMeshComponent::CapturePhysicalPose(std::vector<GraphNode>& pose) const
     {
         std::vector<Matrix4> bodies;
         const std::vector<int>& nodes = m_Ragdoll.GetBoneNodes();
@@ -856,7 +902,7 @@ namespace PARS
         }
         // 직전 렌더 포즈가 아니라 마지막 물리 스텝의 실제 바디를 로컬 본 자세로 변환한다.
         return OverridePhysicsPose(m_PhysicsSkeleton, GetRagdollAnimationPose(), Matrix4(GetComponentTransform()),
-            nodes, bodies, m_RecoveryBlendSource);
+            nodes, bodies, pose);
     }
 
     bool SkeletalMeshComponent::ApplyRecoveryTargets(std::vector<Matrix4>& target, float deltaTime)
@@ -872,7 +918,7 @@ namespace PARS
             ApplyFootstepIKTargets(target, deltaTime);
             return true;
         }
-        if (IsGroundFallActive() && IsFollowingFallingAnimation())
+        if (IsGroundFallActive() && (IsFollowingFallingAnimation() || IsOwnerDying()))
         {
             m_FootstepIK.Reset();
             m_FootstepAvoidance.Reset();
@@ -1051,7 +1097,7 @@ namespace PARS
         // 애니메이션 복귀를 시작하면 현재 물리 자세를 캡처. 복귀 보간 포즈의 출발점으로 사용
         if (recovery.state == RecoveryState::Animation && recovery.startedBlend)
         {
-            if (!CaptureRecoveryBlendSource())
+            if (!CapturePhysicalPose(m_RecoveryBlendSource))
             {
                 m_PhysicsError = "Cannot capture the current physical pose for animation recovery.";
                 return false;

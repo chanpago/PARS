@@ -49,7 +49,7 @@ namespace PARS
     void SkeletalMeshComponent::ResetAirborneFall()
     {
         m_ImpactFlail = {};
-        if (IsFalling() && m_StandingIdleAnimationIndex < m_AnimInstance->GetAnimationCount())
+        if (IsFalling() && !IsOwnerDying() && m_StandingIdleAnimationIndex < m_AnimInstance->GetAnimationCount())
         {
             m_AnimInstance->TransitionToAnimation(m_StandingIdleAnimationIndex, .15f);
         }
@@ -135,14 +135,14 @@ namespace PARS
         return true;
     }
 
-    bool SkeletalMeshComponent::BeginAirborneFall()
+    uint32_t SkeletalMeshComponent::SelectAirborneFallAnimation()
     {
         const std::vector<int>& nodes = m_Ragdoll.GetBoneNodes();
         const int pelvis = m_Ragdoll.GetImpactRootBody();
         if (pelvis < 0 || static_cast<size_t>(pelvis) >= nodes.size())
         {
             m_PhysicsError = "Airborne fall requires a pelvis body.";
-            return false;
+            return UINT32_MAX;
         }
         // 골반 기준 각 본의 높이를 비교하면 진행 방향에 관계없이 현재 자세와 가까운 루프를 고를 수 있다.
         const float pelvisY = float(m_Ragdoll.GetBoneWorld(pelvis).GetW().GetY());
@@ -160,7 +160,7 @@ namespace PARS
             if (!m_AnimInstance->SampleAnimationPose(clip, 0, pose) ||
                 !EvaluateAnimationPhysicsPose(m_PhysicsSkeleton, worldPose, m_PhysicsError, &pose))
             {
-                return false;
+                return UINT32_MAX;
             }
             const float clipPelvisY = float(worldPose[nodes[pelvis]].GetW().GetY());
             float error = 0;
@@ -178,6 +178,16 @@ namespace PARS
         if (bestClip == UINT32_MAX)
         {
             m_PhysicsError = "Could not match an airborne fall pose.";
+        }
+        return bestClip;
+    }
+
+    bool SkeletalMeshComponent::BeginAirborneFall()
+    {
+        const bool dying = IsOwnerDying();
+        const uint32_t clip = dying ? UINT32_MAX : SelectAirborneFallAnimation();
+        if (!dying && clip == UINT32_MAX)
+        {
             return false;
         }
         if (!IsActiveRagdoll())
@@ -207,7 +217,7 @@ namespace PARS
         m_KinematicRecoveryTimer.Reset();
         m_StandingUpStableTime = 0;
         m_PendingRecoveryImpact = false;
-        if (!m_AnimInstance->TransitionToAnimation(bestClip, .15f, true))
+        if (!dying && !m_AnimInstance->TransitionToAnimation(clip, .15f, true))
         {
             m_PhysicsError = "Could not start the airborne fall loop.";
             return false;

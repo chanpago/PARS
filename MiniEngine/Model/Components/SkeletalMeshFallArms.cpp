@@ -156,6 +156,10 @@ void SkeletalMeshComponent::SetImpactHandReachEnabled(bool enabled)
 {
     if (m_ImpactHandReachEnabled && !enabled)
     {
+        if (m_ImpactHandReach.hand >= 0 && IsActiveRagdoll() && IsOwnerDying())
+        {
+            HoldDyingPose(true);
+        }
         ResetFallArms();
     }
     m_ImpactHandReachEnabled = enabled;

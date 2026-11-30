@@ -218,7 +218,8 @@ namespace PARS
             const std::vector<physx::PxTransform>& sourcePose, float deltaTime);
         bool ApplyRecoveryTargets(std::vector<Math::Matrix4>& target, float deltaTime);
         void ResetRecovery();
-        bool CaptureRecoveryBlendSource();
+        bool CapturePhysicalPose(std::vector<GraphNode>& pose) const;
+        bool HoldDyingPose(bool releasingHands);
         void UpdateFootCandidateDebugColors();
         bool UpdateAutomaticRootSupport(std::string& error);
         bool UpdateAutomaticRagdoll(float deltaTime, bool firstHit);
@@ -231,6 +232,7 @@ namespace PARS
         bool FinishImpactWarmup(bool lostFloor, bool replayCapsuleImpacts = false);
         bool UpdateBalanceState(float deltaTime);
         bool BeginAirborneFall();
+        uint32_t SelectAirborneFallAnimation();
         void ResetAirborneFall();
         bool UpdateFallingAnimation(float deltaTime);
         bool UpdateStandingUpAnimation(float deltaTime);

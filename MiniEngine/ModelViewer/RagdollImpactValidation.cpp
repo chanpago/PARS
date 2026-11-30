@@ -1671,6 +1671,7 @@ namespace
             check(mesh.IsActiveRagdoll() && ragdoll.AreDrivesEnabled() && ragdoll.IsFinite() &&
                 std::abs(ragdoll.GetJointPdScale() - jointScale) < 1e-5f &&
                 std::abs(ragdoll.GetPelvisRotationSupportScale() - pelvisScale) < 1e-5f, "The two dying fades follow their own durations");
+            check(!mesh.IsFollowingFallingAnimation(), "A dying dummy falls without following a fall clip");
         };
         const int halfFadeSteps = static_cast<int>(std::lround(2.5f / dt));
         const int quarterSecondSteps = static_cast<int>(std::lround(.25f / dt));
@@ -1681,13 +1682,22 @@ namespace
         checkDyingPd(60, .20f, 0.0f);
 
         check(test.Reset() && test.GetDummyHealth() == 100, "Reset restores full health");
+        AnimInstance& animation = mesh.GetAnimInstance();
+        check(animation.IsPlaying() && animation.GetAnimationName(animation.GetCurrentAnimationIndex()) == "Idle",
+            "Reset resumes the idle animation after dying");
         check(dummy.GetLifeState() == CharacterLifeState::Alive && ragdoll.GetJointPdScale() == 1.0f &&
             ragdoll.GetPelvisRotationSupportScale() == 1.0f, "Reset restores full joint and pelvis strength");
         tick(20);
         fireAtBody(chest);
         expectArrow(chest, 50);
+        const MotionMatchResult fall = animation.FindImpactPoseMatch(MotionFrameUsage::ShoveFall);
+        check(animation.PlayAnimation(fall.clipIndex, false) && mesh.IsFollowingFallingAnimation(),
+            "The living dummy can follow a registered fall clip before the lethal hit");
         fireAtBody(chest);
         expectArrow(chest, 0);
+        tick(1);
+        check(animation.GetCurrentAnimationIndex() == UINT32_MAX && !animation.IsPlaying() && mesh.IsActiveRagdoll(),
+            "A lethal hit hands an existing fall clip over to the physical pose");
 
         check(test.Reset() && test.SetProjectileSettings(ImpactProjectileType::Sphere, arrow), "Prepare a sphere control");
         tick(20);
@@ -1830,9 +1840,20 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
             bool heldExpectedStrength = true;
             bool fellDuringReach = false;
             unsigned dyingSteps = 0;
+            unsigned dyingFallSteps = 0;
+            bool playedClipDuringDyingFall = false;
             bool handReactionAfterCutoff = false;
+            int releasedArmNode = -1;
+            Quaternion releasedArmRotation(kIdentity);
+            float minimumArmAlignment = 1.0f;
             for (unsigned frame = 0; frame < 690; ++frame)
             {
+                const int hand = mesh.GetImpactReachingHand();
+                if (hand >= 0 && (dyingSteps + 1) * PhysicsWorld::FixedDeltaTime >= 2.0)
+                {
+                    releasedArmNode = mesh.GetRagdoll().GetBoneNodes()[hand == 0 ? left : right];
+                    releasedArmRotation = Quaternion(PhysicsBoneFrame(mesh.GetFinalPose()[releasedArmNode].xform));
+                }
                 world.Tick(static_cast<float>(PhysicsWorld::FixedDeltaTime));
                 test.Update();
                 int hit = -1;
@@ -1841,12 +1862,27 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
                 float supportDistance = 0;
                 const bool supporting = mesh.GetRagdoll().GetWoundSupportDistance(supportDistance);
                 const bool holding = mesh.GetRagdoll().IsHoldingWound();
+                const CharacterBalanceState state = mesh.GetBalanceState();
+                const bool falling = state == CharacterBalanceState::Falling || state == CharacterBalanceState::GroundFall ||
+                    state == CharacterBalanceState::Landed;
                 if (dummy.GetLifeState() == CharacterLifeState::Dying)
                 {
+                    if (dyingSteps > 0 && falling)
+                    {
+                        ++dyingFallSteps;
+                        playedClipDuringDyingFall = playedClipDuringDyingFall || mesh.GetAnimInstance().GetCurrentAnimationIndex() != UINT32_MAX ||
+                            mesh.GetImpactFlailClip() != UINT32_MAX;
+                    }
                     if (dyingSteps * PhysicsWorld::FixedDeltaTime >= 2.0)
                     {
                         handReactionAfterCutoff = handReactionAfterCutoff || hit >= 0 || mesh.GetImpactReachingHand() >= 0 ||
                             holding || supporting;
+                        if (releasedArmNode >= 0)
+                        {
+                            const Quaternion targetRotation(PhysicsBoneFrame(mesh.GetAnimInstance().GetPose()[releasedArmNode].xform));
+                            const float alignment = std::abs(DirectX::XMVectorGetX(DirectX::XMQuaternionDot(releasedArmRotation, targetRotation)));
+                            minimumArmAlignment = (std::min)(minimumArmAlignment, alignment);
+                        }
                     }
                     ++dyingSteps;
                 }
@@ -1859,9 +1895,7 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
                 longestSupport = (std::max)(longestSupport, consecutiveSupport);
                 if (sampled)
                 {
-                    const CharacterBalanceState state = mesh.GetBalanceState();
-                    fellDuringReach = fellDuringReach || state == CharacterBalanceState::Falling ||
-                        state == CharacterBalanceState::GroundFall || state == CharacterBalanceState::Landed;
+                    fellDuringReach = fellDuringReach || falling;
                     const Vector3 trunk = Vector3(mesh.GetRagdoll().GetBoneWorld(chest).GetW()) -
                         Vector3(mesh.GetRagdoll().GetBoneWorld(pelvis).GetW());
                     const float pitch = std::atan2(static_cast<float>(Dot(trunk, front)), static_cast<float>(trunk.GetY()));
@@ -1924,8 +1958,17 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
             CommandLineArgs::GetInteger(L"woundexpectedgrip", expectedGrip);
             if (dyingSteps > 0)
             {
+                report << "dying_fall_steps=" << dyingFallSteps << std::endl;
+                check(!playedClipDuringDyingFall, "A dying ground or airborne fall follows a physical pose");
                 check((gripAge >= 0) == (expectedGrip != 0), "The expected grip is acquired or skipped before the dying cutoff");
                 check(!handReactionAfterCutoff, "The dying dummy clears the wound IK target and both hand grips after two seconds");
+                if (releasedArmNode >= 0)
+                {
+                    const float angle = 2.0f * std::acos(Clamp(minimumArmAlignment, 0.0f, 1.0f));
+                    report << "released_arm_target_drift_deg=" << DirectX::XMConvertToDegrees(angle) << std::endl;
+                    check(mesh.GetAnimInstance().GetCurrentAnimationIndex() == UINT32_MAX && minimumArmAlignment > .99999f,
+                        "The released arm keeps its actual local angle as the motor target after the hand opens");
+                }
             }
             else if (expectedGrip != 0)
             {

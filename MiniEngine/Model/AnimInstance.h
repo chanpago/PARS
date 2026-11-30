@@ -70,6 +70,7 @@ namespace PARS
             const std::vector<GraphNode>* sourcePose = nullptr);
         // 재생 상태를 바꾸지 않고 지정한 클립의 자세를 계산한다.
         bool SampleAnimationPose(uint32_t index, float time, std::vector<GraphNode>& pose) const;
+        bool HoldPose(std::vector<GraphNode> pose);
         void Stop();
         void Reset();
         void UpdateAnimation(float deltaTime, bool allowClipSelection = true);
@@ -102,7 +103,7 @@ namespace PARS
         }
         void SetPlaying(bool playing)
         {
-            m_Playing = playing && !m_Clips.empty();
+            m_Playing = playing && m_CurrentClip < m_Clips.size();
         }
         bool IsPlaying() const
         {
