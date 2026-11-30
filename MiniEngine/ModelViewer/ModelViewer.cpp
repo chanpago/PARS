@@ -820,9 +820,7 @@ bool ModelViewer::EnterMap(PhysicsDemo::MapId map)
         m_WasComparing = false;
         if (m_ImpactTest)
         {
-            m_ImpactTest->SetSpawnOrigin(m_PhysicsDemo->GetDummySpawnOrigin());
-            m_ImpactTest->SetPatrolEnabled(false);
-            if (!m_ImpactTest->Reset())
+            if (!m_ImpactTest->ConfigureMap(m_PhysicsDemo->GetDummySpawnOrigin(), m_PhysicsDemo->GetPatrolBridgeBounds()))
             {
                 m_MapError = m_ImpactTest->GetStatusMessage();
                 return false;
@@ -1208,7 +1206,6 @@ void ModelViewer::LoadAnimationPreview(bool forceRebuild)
     {
         // 플레이어는 기본 키네마틱 상태로 시작하고, 몸통 캡슐은 공통 설정으로 생성한다.
         m_ImpactTest = std::make_unique<RagdollImpactTest>(m_World, m_DummyFootSoles);
-        m_ImpactTest->SetSpawnOrigin(m_PhysicsDemo->GetDummySpawnOrigin());
         const size_t impactDirectory = m_DefaultPAPath.find_last_of("/\\");
         m_ImpactTest->LoadBodyImpactSettings(*character,
             m_DefaultPAPath.substr(0, impactDirectory + 1) + "CharacterImpact.settings.json");
@@ -1222,10 +1219,11 @@ void ModelViewer::LoadAnimationPreview(bool forceRebuild)
         };
         uint32_t patrol = 0;
         CommandLineArgs::GetInteger(L"dummypatrol", patrol);
-        // 단일 정지 표적을 쓰는 자동 검증 외에는 세 더미를 준비하고, 순찰 입력은 따로 켠다.
+        // 단일 정지 표적을 쓰는 자동 검증 외에는 맵의 순찰조를 준비하고, 순찰 입력은 따로 켠다.
         const bool preparePatrolGroup = !IsAutomatedViewerRun() || patrol != 0;
-        if (!m_ImpactTest->Initialize(dummyMesh, *mesh.GetPhysicsAsset(), motionSource,
-            std::move(registerDummyAnimations), preparePatrolGroup) || !m_ImpactTest->SetPatrolEnabled(patrol != 0))
+        if (!m_ImpactTest->ConfigureMap(m_PhysicsDemo->GetDummySpawnOrigin(), m_PhysicsDemo->GetPatrolBridgeBounds()) ||
+            !m_ImpactTest->Initialize(dummyMesh, *mesh.GetPhysicsAsset(), motionSource, std::move(registerDummyAnimations), preparePatrolGroup) ||
+            !m_ImpactTest->SetPatrolEnabled(patrol != 0))
         {
             m_RagdollMessage = m_ImpactTest->GetStatusMessage();
             m_ImpactTest.reset();
@@ -2315,7 +2313,7 @@ void ModelViewer::DrawSettingsPanel()
                 }
                 if (ImGui::IsItemHovered())
                 {
-                    ImGui::SetTooltip(u8"켜면 더미 3명이 순찰하고, 끄면 제자리에서 대기합니다.");
+                    ImGui::SetTooltip(u8"켜면 더미들이 순찰하고, 끄면 제자리에서 대기합니다.");
                 }
             }
 #endif

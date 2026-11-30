@@ -7,9 +7,6 @@ import struct
 from itertools import pairwise
 from pathlib import Path
 
-import numpy as np
-from PIL import Image, ImageDraw
-
 OUTPUT = Path(__file__).resolve().parents[1] / "Assets/Maps/Gatehouse"
 ATLAS_SIZE = 256
 TILES = {
@@ -32,6 +29,9 @@ TILES = {
 
 
 def make_atlas():
+    import numpy as np
+    from PIL import Image, ImageDraw
+
     rng = np.random.default_rng(417)
     atlas = Image.new("RGB", (ATLAS_SIZE, ATLAS_SIZE))
 
@@ -114,6 +114,9 @@ def make_atlas():
 
 
 def write_bc1_atlas(image, path):
+    import numpy as np
+    from PIL import Image
+
     # DX10 헤더에 BC1 sRGB와 전체 밉 수를 명시한다. 하위 밉은 선형광에서 평균한다.
     width, height = image.size
     mips = int(math.log2(max(width, height))) + 1
@@ -478,6 +481,31 @@ class Courtyard:
         self.face([(x1, base, z1), (x1, base, z0), (r1, peak, z)], "slate", toward=(1, 1, 0))
         self.box(x, peak - 0.03, z, r1 - r0, 0.12, 0.11, "brass")
 
+    def patrol_bridge(self):
+        # 서쪽 회랑과 동쪽 전망대를 잇는다. 광장을 향한 쪽은 낮은 턱만 두어 사선을 열어 둔다.
+        z, depth, deck = -2.2, 2.20, 3.20
+        terrace_x, terrace_y = 8.025, 1.20
+        steps, tread = 10, 0.40
+        west, east = -9.25, terrace_x - steps * tread
+        center, length = (west + east) / 2, east - west
+        front, back = z + depth / 2 - 0.09, z - depth / 2 + 0.09
+        self.box(center, deck - 0.20, z, length, 0.20, depth, "timber", "PatrolBridgeDeck", bottom=True)
+        for edge in (front, back):
+            self.box(center, deck - 0.48, edge, length, 0.28, 0.18, "timber", "BridgeStringer", bottom=True)
+        self.box(center, deck, front, length, 0.10, 0.16, "trim", "BridgeCurb")
+        self.box(center, deck + 0.64, back, length, 0.12, 0.14, "timber", "BridgeRail", bottom=True)
+        for i in range(7):
+            x = west + 0.12 + (length - 0.24) * i / 6
+            self.box(x, deck, back, 0.16, 0.64, 0.16, "timber", "BridgePost")
+        for x in (west + 1.7, east - 0.75):
+            self.box(x, 0, z, 1.02, 0.30, depth, "trim", "BridgeFoot")
+            self.box(x, 0.30, z, 0.76, deck - 1.06, depth - 0.30, "vault", "BridgePier")
+            self.box(x, deck - 0.76, z, 1.16, 0.28, depth, "trim", "BridgeCap", bottom=True)
+        for i in range(steps):
+            x = terrace_x - (i + 0.5) * tread
+            top = terrace_y + (deck - terrace_y) * (i + 1) / steps
+            self.box(x, 0, z, tread, top, depth, "paving", "BridgeStep")
+
     def plaza(self):
         def pavement(x0, x1, z0, z1, tile):
             self.panel((x0, 0, z1), (x1, 0, z1), (x1, 0, z0), (x0, 0, z0), tile)
@@ -590,6 +618,8 @@ class Courtyard:
         for z in (-4.55, -1.48, 1.6):
             self.box(-11.75, 0, z, 0.58, 0.48, 1.5, "trim", "Bench")
 
+        self.patrol_bridge()
+
         # 안뜰 너머 본성과 첨탑은 실루엣 위주로 짓는다. 외곽 벽 밖에는 충돌체가 필요 없다.
         self.box(-1.55, 0, -25.3, 11.0, 10.9, 5.6, "wall")
         self.box(-1.55, 9.55, -25.3, 11.19, 0.22, 5.78, "trim")
@@ -629,13 +659,14 @@ class Courtyard:
                     tile,
                 )
 
-    def save(self):
+    def save(self, *, bake_atlas=True):
         if len(self.vertices) >= 65536:
             raise ValueError("16비트 인덱스 범위를 초과했습니다.")
         OUTPUT.mkdir(parents=True, exist_ok=True)
-        atlas = make_atlas()
-        atlas.save(OUTPUT / "Stonework.png", optimize=True)
-        write_bc1_atlas(atlas, OUTPUT / "Stonework.dds")
+        if bake_atlas:
+            atlas = make_atlas()
+            atlas.save(OUTPUT / "Stonework.png", optimize=True)
+            write_bc1_atlas(atlas, OUTPUT / "Stonework.dds")
         data = bytearray()
         views = []
         accessors = []

@@ -248,6 +248,7 @@ void PhysicsDemo::Cleanup()
     ReleaseMap();
     m_Gatehouse.reset();
     m_GatehouseBounds.clear();
+    m_GatehouseBridgeBounds = PxBounds3::empty();
 }
 
 void PhysicsDemo::ReleaseMap()
@@ -294,6 +295,7 @@ bool PhysicsDemo::PrepareGatehouse(const std::wstring& path)
 
     // 메시와 같은 좌표로 저장한 빈 노드만 지형 충돌에 쓴다. 장식은 충돌체를 만들지 않는다.
     std::vector<PxBounds3> bounds;
+    PxBounds3 bridge = PxBounds3::empty();
     for (uint32_t node = 0; node < model->m_NumNodes; ++node)
     {
         if (model->m_NodeNames[node].compare(0, 4, "COL_") != 0)
@@ -313,12 +315,17 @@ bool PhysicsDemo::PrepareGatehouse(const std::wstring& path)
             return false;
         }
         bounds.push_back(PxBounds3::centerExtents(center, extents));
+        if (model->m_NodeNames[node] == "COL_PatrolBridgeDeck")
+        {
+            bridge = bounds.back();
+        }
     }
     if (bounds.empty())
     {
         return false;
     }
     m_GatehouseBounds = std::move(bounds);
+    m_GatehouseBridgeBounds = bridge;
     m_Gatehouse = std::move(scenery);
     return true;
 }
@@ -442,7 +449,7 @@ const char* PhysicsDemo::GetMapDescription(MapId map)
     case MapId::Cliff:
         return u8"아래 바닥까지 6m 높이의 발판.\n가장자리에서의 지지 상실과 낙하를 확인합니다.";
     case MapId::Gatehouse:
-        return u8"쌍탑 사이의 성문을 지나 안뜰로 들어갑니다.\n동쪽 계단에서 광장을 내려다볼 수 있습니다.";
+        return u8"성문 앞 순찰 다리를 광장에서 올려다봅니다.\n동쪽 전망대 계단으로 다리에 오를 수 있습니다.";
     default:
         return "";
     }
@@ -467,6 +474,11 @@ Math::Vector3 PhysicsDemo::GetDummySpawnOrigin() const
     }
     // 절벽 앞쪽 경계(Z=-6)에서 30cm 안쪽에 더미를 배치한다.
     return Math::Vector3(3.5f, 0, m_Map == MapId::Cliff ? -5.7f : -2.5f);
+}
+
+PxBounds3 PhysicsDemo::GetPatrolBridgeBounds() const
+{
+    return m_Map == MapId::Gatehouse ? m_GatehouseBridgeBounds : PxBounds3::empty();
 }
 
 void PhysicsDemo::Update(float)

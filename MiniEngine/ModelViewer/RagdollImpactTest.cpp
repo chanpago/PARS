@@ -54,7 +54,7 @@ namespace
     }
 
     // 각 맵의 더미 생성점을 기준으로 벽과 절벽 안쪽을 도는 순찰로다.
-    const std::array<Vector3, 6> PatrolOffsets =
+    const std::array<Vector3, 6> GroundPatrolOffsets =
     {
         Vector3(0, 0, 1.3f), Vector3(1, 0, 3.4f), Vector3(0, 0, 6),
         Vector3(-4, 0, 6), Vector3(-6, 0, 3.6f), Vector3(-5, 0, 1.3f)
@@ -167,13 +167,7 @@ public:
         if (m_Test.IsPatrolEnabled() && GetLifeState() == CharacterLifeState::Alive && CanControlMovement() && !reactingToImpact &&
             mesh.GetBalanceState() == CharacterBalanceState::Grounded && !mesh.IsBlendingToKinematic() && !mesh.IsFollowingStandingUpAnimation())
         {
-            Vector3 position = GetActorLocation() - m_Test.m_SpawnOrigin;
-            position.SetY(0);
-            if (float(LengthSquare(PatrolOffsets[m_TargetWaypoint] - position)) < .25f * .25f)
-            {
-                SetTargetAfter(m_TargetWaypoint);
-            }
-            AddMovementInput(Normalize(PatrolOffsets[m_TargetWaypoint] - position));
+            FollowPatrolRoute();
         }
         Character::PreparePhysics(deltaTime);
     }
@@ -200,6 +194,22 @@ public:
     }
 
 private:
+    void FollowPatrolRoute()
+    {
+        Vector3 position = GetActorLocation();
+        if (m_PatrolWaypoints.empty() || float(position.GetY()) < float(m_PatrolWaypoints[m_TargetWaypoint].GetY()))
+        {
+            // 충격으로 다리 아래에 떨어진 더미가 지상에서 다리 경로를 따라 걷지 않게 한다.
+            return;
+        }
+        position.SetY(m_PatrolWaypoints[m_TargetWaypoint].GetY());
+        if (float(LengthSquare(m_PatrolWaypoints[m_TargetWaypoint] - position)) < .25f * .25f)
+        {
+            m_TargetWaypoint = (m_TargetWaypoint + 1) % m_PatrolWaypoints.size();
+        }
+        AddMovementInput(Normalize(m_PatrolWaypoints[m_TargetWaypoint] - position));
+    }
+
     void ApplyArrowHits()
     {
         if (m_Test.m_Shots.empty())
@@ -247,9 +257,10 @@ private:
     }
 
 public:
-    void SetTargetAfter(size_t waypoint)
+    void SetPatrolRoute(std::vector<Vector3> waypoints, size_t firstTarget)
     {
-        m_TargetWaypoint = (waypoint + 1) % PatrolOffsets.size();
+        m_PatrolWaypoints = std::move(waypoints);
+        m_TargetWaypoint = firstTarget;
     }
 
     int GetHealth() const
@@ -270,6 +281,7 @@ public:
 private:
     RagdollImpactTest& m_Test;
     std::string m_LastHitBone;
+    std::vector<Vector3> m_PatrolWaypoints;
     size_t m_TargetWaypoint = 0;
     int m_Health = MaximumDummyHealth;
     int m_LastDamage = 0;
@@ -365,12 +377,24 @@ RagdollImpactTest::Dummy* RagdollImpactTest::SpawnDummy(const std::shared_ptr<co
 
 bool RagdollImpactTest::SetPatrolEnabled(bool enabled)
 {
-    if (enabled && GetDummyCount() < PatrolDummyCount && !PreparePatrolGroup())
+    if (enabled && GetDummyCount() < GroundPatrolDummyCount && !PreparePatrolGroup())
     {
         return false;
     }
     m_PatrolEnabled = enabled;
     return true;
+}
+
+bool RagdollImpactTest::ConfigureMap(Vector3 spawnOrigin, const PxBounds3& patrolBridge)
+{
+    m_SpawnOrigin = spawnOrigin;
+    m_PatrolBridge = patrolBridge;
+    m_PatrolEnabled = false;
+    if (m_Dummies.empty())
+    {
+        return true;
+    }
+    return GetDummyCount() >= GroundPatrolDummyCount ? PreparePatrolGroup() : Reset();
 }
 
 bool RagdollImpactTest::PreparePatrolGroup()
@@ -380,12 +404,19 @@ bool RagdollImpactTest::PreparePatrolGroup()
     {
         return false;
     }
+    const size_t desiredCount = GroundPatrolDummyCount + (m_PatrolBridge.isEmpty() ? 0 : 1);
+    if (GetDummyCount() > desiredCount)
+    {
+        ClearProjectiles();
+        DestroyDummiesFrom(desiredCount);
+    }
+    const size_t previousCount = GetDummyCount();
     const SkeletalMeshComponent& mesh = primary->GetMesh();
-    while (GetDummyCount() < PatrolDummyCount)
+    while (GetDummyCount() < desiredCount)
     {
         if (!SpawnDummy(mesh.GetSkeletalMesh(), mesh.GetAnimInstance()))
         {
-            DestroyDummiesFrom(1);
+            DestroyDummiesFrom(previousCount);
             return false;
         }
     }
@@ -393,10 +424,13 @@ bool RagdollImpactTest::PreparePatrolGroup()
     {
         return true;
     }
-    const std::string error = m_Message;
-    DestroyDummiesFrom(1);
-    Reset();
-    m_Message = error;
+    if (GetDummyCount() > previousCount)
+    {
+        const std::string error = m_Message;
+        DestroyDummiesFrom(previousCount);
+        Reset();
+        m_Message = error;
+    }
     return false;
 }
 
@@ -437,7 +471,7 @@ bool RagdollImpactTest::ResetDummy(Dummy& dummy, size_t index)
         return false;
     }
     // 순찰조는 대기 중에도 이동 캡슐과 속도 기반 애니메이션을 유지한다.
-    const bool inPatrolGroup = GetDummyCount() == PatrolDummyCount;
+    const bool inPatrolGroup = GetDummyCount() >= GroundPatrolDummyCount;
     dummy.GetCharacterMovement().StopMovementImmediately();
     dummy.GetCharacterMovement().SetTickEnabled(inPatrolGroup);
     if (!dummy.GetCapsuleComponent().SetPhysicsEnabled(inPatrolGroup))
@@ -446,15 +480,34 @@ bool RagdollImpactTest::ResetDummy(Dummy& dummy, size_t index)
         return false;
     }
     static_cast<LocomotionAnimInstance&>(mesh.GetAnimInstance()).SetLocomotionEnabled(inPatrolGroup);
-    const size_t start = index * PatrolOffsets.size() / PatrolDummyCount;
-    const Vector3 origin = inPatrolGroup ? m_SpawnOrigin + PatrolOffsets[start] : m_SpawnOrigin;
-    dummy.SetTargetAfter(start);
+    Vector3 origin = m_SpawnOrigin;
+    std::vector<Vector3> waypoints;
+    size_t firstTarget = 0;
+    if (index == GroundPatrolDummyCount)
+    {
+        // 발판 충돌체 중앙에서 시작하고 양 끝의 1/8을 남겨 턴 도중에도 발이 다리에 머물게 한다.
+        const PxVec3 center = m_PatrolBridge.getCenter();
+        origin = Vector3(center.x, m_PatrolBridge.maximum.y, center.z);
+        const Vector3 along(m_PatrolBridge.getExtents().x * .75f, 0, 0);
+        waypoints = {origin + along, origin - along};
+    }
+    else if (inPatrolGroup)
+    {
+        for (const Vector3& offset : GroundPatrolOffsets)
+        {
+            waypoints.push_back(m_SpawnOrigin + offset);
+        }
+        const size_t start = index * waypoints.size() / GroundPatrolDummyCount;
+        origin = waypoints[start];
+        firstTarget = (start + 1) % waypoints.size();
+    }
     AffineTransform spawnTransform = m_SpawnTransform;
     if (inPatrolGroup)
     {
-        const Vector3 heading = PatrolOffsets[(start + 1) % PatrolOffsets.size()] - PatrolOffsets[start];
+        const Vector3 heading = waypoints[firstTarget] - origin;
         spawnTransform.SetBasis(Matrix3::MakeYRotation(std::atan2(float(heading.GetX()), float(heading.GetZ()))));
     }
+    dummy.SetPatrolRoute(std::move(waypoints), firstTarget);
     spawnTransform.SetTranslation(origin + Vector3(0, dummy.GetCapsuleComponent().GetHalfHeight(), 0));
     if (!dummy.SetActorTransform(spawnTransform))
     {
@@ -1178,7 +1231,8 @@ void RagdollImpactTest::DrawUI(Character* player)
                     continue;
                 }
                 const SkeletalMeshComponent& mesh = target->GetMesh();
-                ImGui::Text(u8"더미 %u   체력 %d / %d  (%s)", static_cast<unsigned>(index + 1), target->GetHealth(),
+                ImGui::Text(u8"더미 %u%s   체력 %d / %d  (%s)", static_cast<unsigned>(index + 1),
+                    index == GroundPatrolDummyCount ? u8" (다리)" : "", target->GetHealth(),
                     MaximumDummyHealth, target->GetLifeState() == CharacterLifeState::Dying ? "Dying" : "Alive");
                 if (!target->GetLastHitBone().empty())
                 {

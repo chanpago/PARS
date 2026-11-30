@@ -89,6 +89,7 @@ public:
     }
     Math::AffineTransform GetPlayerSpawn(const Math::AffineTransform& current, float halfHeight) const;
     Math::Vector3 GetDummySpawnOrigin() const;
+    physx::PxBounds3 GetPatrolBridgeBounds() const;
 
 private:
     PARS::World& m_GameWorld;
@@ -104,6 +105,7 @@ private:
     uint64_t m_PvdConnectDeadline = 0;
     uint64_t m_PvdNextAttempt = 0;
     std::string m_PvdMessage;
+    physx::PxBounds3 m_GatehouseBridgeBounds = physx::PxBounds3::empty();
     uint32_t m_PvdProcessId = 0;
     MapId m_Map = MapId::TestYard;
     bool m_PvdConnecting = false;

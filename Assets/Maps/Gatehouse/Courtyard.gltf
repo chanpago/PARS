@@ -52,7 +52,35 @@
     39,
     40,
     41,
-    42
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70
    ]
   }
  ],
@@ -606,6 +634,370 @@
     0.24,
     0.75
    ]
+  },
+  {
+   "name": "COL_PatrolBridgeDeck",
+   "translation": [
+    -2.6125,
+    3.1,
+    -2.2
+   ],
+   "scale": [
+    6.6375,
+    0.1,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgeStringer",
+   "translation": [
+    -2.6125,
+    2.8600000000000003,
+    -1.1900000000000002
+   ],
+   "scale": [
+    6.6375,
+    0.14,
+    0.09
+   ]
+  },
+  {
+   "name": "COL_BridgeStringer",
+   "translation": [
+    -2.6125,
+    2.8600000000000003,
+    -3.2100000000000004
+   ],
+   "scale": [
+    6.6375,
+    0.14,
+    0.09
+   ]
+  },
+  {
+   "name": "COL_BridgeCurb",
+   "translation": [
+    -2.6125,
+    3.25,
+    -1.1900000000000002
+   ],
+   "scale": [
+    6.6375,
+    0.05,
+    0.08
+   ]
+  },
+  {
+   "name": "COL_BridgeRail",
+   "translation": [
+    -2.6125,
+    3.9000000000000004,
+    -3.2100000000000004
+   ],
+   "scale": [
+    6.6375,
+    0.06,
+    0.07
+   ]
+  },
+  {
+   "name": "COL_BridgePost",
+   "translation": [
+    -9.13,
+    3.52,
+    -3.2100000000000004
+   ],
+   "scale": [
+    0.08,
+    0.32,
+    0.08
+   ]
+  },
+  {
+   "name": "COL_BridgePost",
+   "translation": [
+    -6.957500000000001,
+    3.52,
+    -3.2100000000000004
+   ],
+   "scale": [
+    0.08,
+    0.32,
+    0.08
+   ]
+  },
+  {
+   "name": "COL_BridgePost",
+   "translation": [
+    -4.785000000000001,
+    3.52,
+    -3.2100000000000004
+   ],
+   "scale": [
+    0.08,
+    0.32,
+    0.08
+   ]
+  },
+  {
+   "name": "COL_BridgePost",
+   "translation": [
+    -2.6125,
+    3.52,
+    -3.2100000000000004
+   ],
+   "scale": [
+    0.08,
+    0.32,
+    0.08
+   ]
+  },
+  {
+   "name": "COL_BridgePost",
+   "translation": [
+    -0.4400000000000013,
+    3.52,
+    -3.2100000000000004
+   ],
+   "scale": [
+    0.08,
+    0.32,
+    0.08
+   ]
+  },
+  {
+   "name": "COL_BridgePost",
+   "translation": [
+    1.7324999999999982,
+    3.52,
+    -3.2100000000000004
+   ],
+   "scale": [
+    0.08,
+    0.32,
+    0.08
+   ]
+  },
+  {
+   "name": "COL_BridgePost",
+   "translation": [
+    3.905000000000001,
+    3.52,
+    -3.2100000000000004
+   ],
+   "scale": [
+    0.08,
+    0.32,
+    0.08
+   ]
+  },
+  {
+   "name": "COL_BridgeFoot",
+   "translation": [
+    -7.55,
+    0.15,
+    -2.2
+   ],
+   "scale": [
+    0.51,
+    0.15,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgePier",
+   "translation": [
+    -7.55,
+    1.37,
+    -2.2
+   ],
+   "scale": [
+    0.38,
+    1.07,
+    0.9500000000000001
+   ]
+  },
+  {
+   "name": "COL_BridgeCap",
+   "translation": [
+    -7.55,
+    2.5800000000000005,
+    -2.2
+   ],
+   "scale": [
+    0.58,
+    0.14,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgeFoot",
+   "translation": [
+    3.2750000000000004,
+    0.15,
+    -2.2
+   ],
+   "scale": [
+    0.51,
+    0.15,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgePier",
+   "translation": [
+    3.2750000000000004,
+    1.37,
+    -2.2
+   ],
+   "scale": [
+    0.38,
+    1.07,
+    0.9500000000000001
+   ]
+  },
+  {
+   "name": "COL_BridgeCap",
+   "translation": [
+    3.2750000000000004,
+    2.5800000000000005,
+    -2.2
+   ],
+   "scale": [
+    0.58,
+    0.14,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgeStep",
+   "translation": [
+    7.825,
+    0.7,
+    -2.2
+   ],
+   "scale": [
+    0.2,
+    0.7,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgeStep",
+   "translation": [
+    7.425000000000001,
+    0.8,
+    -2.2
+   ],
+   "scale": [
+    0.2,
+    0.8,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgeStep",
+   "translation": [
+    7.025,
+    0.8999999999999999,
+    -2.2
+   ],
+   "scale": [
+    0.2,
+    0.8999999999999999,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgeStep",
+   "translation": [
+    6.625,
+    1.0,
+    -2.2
+   ],
+   "scale": [
+    0.2,
+    1.0,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgeStep",
+   "translation": [
+    6.2250000000000005,
+    1.1,
+    -2.2
+   ],
+   "scale": [
+    0.2,
+    1.1,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgeStep",
+   "translation": [
+    5.825,
+    1.2,
+    -2.2
+   ],
+   "scale": [
+    0.2,
+    1.2,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgeStep",
+   "translation": [
+    5.425000000000001,
+    1.2999999999999998,
+    -2.2
+   ],
+   "scale": [
+    0.2,
+    1.2999999999999998,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgeStep",
+   "translation": [
+    5.025,
+    1.4,
+    -2.2
+   ],
+   "scale": [
+    0.2,
+    1.4,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgeStep",
+   "translation": [
+    4.625,
+    1.5,
+    -2.2
+   ],
+   "scale": [
+    0.2,
+    1.5,
+    1.1
+   ]
+  },
+  {
+   "name": "COL_BridgeStep",
+   "translation": [
+    4.225,
+    1.6,
+    -2.2
+   ],
+   "scale": [
+    0.2,
+    1.6,
+    1.1
+   ]
   }
  ],
  "meshes": [
@@ -665,32 +1057,32 @@
  "buffers": [
   {
    "uri": "Courtyard.bin",
-   "byteLength": 495212
+   "byteLength": 520692
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 169680,
+   "byteLength": 178416,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 169680,
-   "byteLength": 169680,
+   "byteOffset": 178416,
+   "byteLength": 178416,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 339360,
-   "byteLength": 113120,
+   "byteOffset": 356832,
+   "byteLength": 118944,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 452480,
-   "byteLength": 42732,
+   "byteOffset": 475776,
+   "byteLength": 44916,
    "target": 34963
   }
  ],
@@ -698,7 +1090,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 14140,
+   "count": 14868,
    "type": "VEC3",
    "min": [
     -64,
@@ -714,19 +1106,19 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 14140,
+   "count": 14868,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 14140,
+   "count": 14868,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 21366,
+   "count": 22458,
    "type": "SCALAR"
   }
  ]

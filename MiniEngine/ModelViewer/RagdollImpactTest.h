@@ -43,6 +43,7 @@ public:
 public:
     bool Initialize(std::shared_ptr<const Model> dummyMesh, const PARS::PhysicsAsset& asset,
         const PARS::AnimInstance& motionSource, RegisterAnimations registerAnimations, bool preparePatrolGroup);
+    bool ConfigureMap(Math::Vector3 spawnOrigin, const physx::PxBounds3& patrolBridge);
     bool Reset();
     bool SetPatrolEnabled(bool enabled);
     bool SetAutomaticSupport(bool enabled);
@@ -86,10 +87,6 @@ public:
     {
         m_BodyImpactCapsuleVisible = visible;
     }
-    void SetSpawnOrigin(Math::Vector3 origin)
-    {
-        m_SpawnOrigin = origin;
-    }
     void RememberPhysicsAsset(const PARS::PhysicsAsset& asset)
     {
         m_Asset = asset;
@@ -130,7 +127,7 @@ private:
 public:
     static constexpr float DefaultProjectileRadius = ImpactProjectileSettings{}.radius;
     static constexpr int MaximumDummyHealth = 100;
-    static constexpr size_t PatrolDummyCount = 3;
+    static constexpr size_t GroundPatrolDummyCount = 3;
 
 private:
     Math::Vector3 m_HipsReference{Math::kZero};
@@ -151,6 +148,7 @@ private:
     std::string m_DummySupportSettingsMessage;
     std::string m_LegContactMessage;
     std::string m_PausedLegContactMessage;
+    physx::PxBounds3 m_PatrolBridge = physx::PxBounds3::empty();
     uint32_t m_PreviousLegContacts = 0;
     ImpactProjectileSettings m_SphereSettings;
     ImpactProjectileSettings m_ArrowSettings = ImpactProjectileSettings::ArrowDefaults();

@@ -1671,6 +1671,68 @@ namespace
         }
     }
 
+    void CheckBridgeShot(RagdollImpactTest& test, World& world, Character& player, const std::function<void()>& tick,
+        std::ostream& report, const std::function<void(bool, const char*)>& check)
+    {
+        const size_t guardIndex = RagdollImpactTest::GroundPatrolDummyCount;
+        Character& guard = *test.GetDummy(guardIndex);
+        const SkeletalMeshComponent& mesh = guard.GetMesh();
+        const int chest = mesh.GetPhysicsAsset()->FindBody("mixamorig1:Spine2");
+        PxGeometryHolder geometry;
+        PxTransform inBone;
+        PxTransform pose;
+        check(guard.GetCharacterMovement().GetGroundSpeed() > .8f && chest >= 0 &&
+            mesh.GetRagdoll().GetBodyCollisionShape(chest, geometry, inBone, pose), "Locate the moving bridge guard's upper body");
+        const Vector3 origin = player.GetActorLocation() + Vector3(0, .15f, 0);
+        const Vector3 chestCenter(pose.p.x, pose.p.y, pose.p.z);
+        const ImpactProjectileSettings arrow = ImpactProjectileSettings::ArrowDefaults();
+        const float distance = Length(chestCenter - origin);
+        const Vector3 lead = guard.GetCharacterMovement().GetLocomotionVelocity() * (distance / arrow.speed);
+        check(float(origin.GetY()) < 2.0f && distance > 8.0f && test.SetProjectileSettings(ImpactProjectileType::Arrow, arrow) &&
+            test.FireAimed(player, origin, chestCenter + lead - origin), "Fire from the player's courtyard spawn at the walking bridge guard");
+        const std::vector<PxRigidDynamic*> arrows = test.GetProjectiles();
+        check(arrows.size() == 1, "Track the arrow fired from the courtyard");
+        const PhysicsWorld& physics = *world.GetPhysicsWorld();
+        for (int frame = 0; frame < 90 && !physics.GetProjectileAttachment(*arrows.front()); ++frame)
+        {
+            tick();
+        }
+        tick();
+        const PhysicsProjectileAttachment* hit = physics.GetProjectileAttachment(*arrows.front());
+        report << "bridge_shot_m=" << distance << " hit=" << (hit ? hit->targetName : "none")
+               << " hp=" << test.GetDummyHealth(guardIndex) << std::endl;
+        check(hit && hit->targetOwner == &guard && mesh.GetPhysicsAsset()->FindBody(hit->targetName) >= 0 &&
+            test.GetDummyHealth(guardIndex) < RagdollImpactTest::MaximumDummyHealth, "The arrow attaches to the elevated guard and deals damage");
+    }
+
+    void CheckBridgeStairs(Character& player, float deckHeight, const std::function<void()>& tick,
+        const std::function<void(bool, const char*)>& check)
+    {
+        PlayerController* controller = dynamic_cast<PlayerController*>(player.GetController());
+        const float halfHeight = player.GetCapsuleComponent().GetHalfHeight();
+        check(controller && player.SetActorLocation(Vector3(9.65f, halfHeight, 4.0f)), "Start on the ground at the east terrace steps");
+        player.GetCharacterMovement().StopMovementImmediately();
+        controller->SetInputEnabled(true);
+        controller->SetControlYaw(0);
+        controller->SetMoveInput(-1, 0, false);
+        for (int frame = 0; frame < 600 && float(player.GetActorLocation().GetZ()) > -2.15f; ++frame)
+        {
+            tick();
+        }
+        const Vector3 landing = player.GetActorLocation();
+        check(float(landing.GetZ()) <= -2.15f && std::abs(float(landing.GetY()) - halfHeight - 1.2f) < .08f,
+            "Walk up the original stairs and turn on the terrace");
+        controller->SetMoveInput(0, 1, false);
+        for (int frame = 0; frame < 600 && float(player.GetActorLocation().GetX()) > 3.6f; ++frame)
+        {
+            tick();
+        }
+        controller->SetMoveInput(0, 0, false);
+        const Vector3 onDeck = player.GetActorLocation();
+        check(float(onDeck.GetX()) <= 3.6f && std::abs(float(onDeck.GetY()) - halfHeight - deckHeight) < .08f,
+            "Walk from the terrace onto the bridge deck using normal movement");
+    }
+
     void ValidateDummyPatrol(RagdollImpactTest& test, World& world, Character& player, std::ostream& report,
         const std::function<bool(PhysicsDemo::MapId)>& enterMap, const std::function<void(bool, const char*)>& check)
     {
@@ -1702,12 +1764,16 @@ namespace
         check(source.SetSettings(originalCapsule, error) && source.SetImpactImpulseSettings(originalImpulse), "Restore the player capsule");
         for (uint32_t map = 0; map < static_cast<uint32_t>(PhysicsDemo::MapId::Count); ++map)
         {
-            check(enterMap(static_cast<PhysicsDemo::MapId>(map)) && !test.IsPatrolEnabled() && test.GetDummyCount() == 3,
-                "Entering a map starts its three dummies in idle mode");
-            std::array<Vector3, 3> start;
-            std::array<Vector3, 3> previous;
-            std::array<float, 3> travel{};
-            std::array<bool, 3> completedLap{};
+            const PhysicsDemo::MapId mapId = static_cast<PhysicsDemo::MapId>(map);
+            const bool gatehouse = mapId == PhysicsDemo::MapId::Gatehouse;
+            const size_t count = gatehouse ? 4 : 3;
+            check(enterMap(mapId) && !test.IsPatrolEnabled() && test.GetDummyCount() == count,
+                "Each map opens with its own idle patrol group");
+            std::vector<Vector3> start(count);
+            std::vector<Vector3> previous;
+            std::vector<float> travel(count, 0.0f);
+            std::vector<bool> completedLap(count, false);
+            PxBounds3 bridgeTravel = PxBounds3::empty();
             for (size_t index = 0; index < start.size(); ++index)
             {
                 start[index] = test.GetDummy(index)->GetActorLocation();
@@ -1742,8 +1808,14 @@ namespace
                     maximumStep = (std::max)(maximumStep, step);
                     maximumHeightChange = (std::max)(maximumHeightChange, std::abs(float((position - start[index]).GetY())));
                     completedLap[index] = completedLap[index] || (travel[index] > 12.0f && float(Length(position - start[index])) < .50f);
-                    const Vector3 next = test.GetDummy((index + 1) % start.size())->GetActorLocation();
-                    minimumSeparation = (std::min)(minimumSeparation, float(Length(next - position)));
+                    for (size_t other = index + 1; other < count; ++other)
+                    {
+                        minimumSeparation = (std::min)(minimumSeparation, float(Length(test.GetDummy(other)->GetActorLocation() - position)));
+                    }
+                    if (index == RagdollImpactTest::GroundPatrolDummyCount)
+                    {
+                        bridgeTravel.include(PxVec3(position.GetX(), position.GetY(), position.GetZ()));
+                    }
                 }
             }
             report << "map=" << map << " travel=" << travel[0] << "," << travel[1] << "," << travel[2]
@@ -1756,6 +1828,28 @@ namespace
             }
             check(minimumSeparation > 1.0f && maximumStep < .10f && maximumHeightChange < .25f,
                 "Patrols stay apart and on the ground without teleporting");
+            if (gatehouse)
+            {
+                const Character& guard = *test.GetDummy(RagdollImpactTest::GroundPatrolDummyCount);
+                const ActorHandle guardHandle = guard.GetHandle();
+                const Vector3& spawn = start.back();
+                const PxVec3 probe(spawn.GetX(), spawn.GetY(), spawn.GetZ());
+                PxRaycastHit deck;
+                check(world.GetPhysicsWorld()->Raycast(probe, PxVec3(0, -8, 0), deck, &guard) && deck.normal.y > .99f &&
+                    deck.position.y > 2.5f && deck.position.y < 4.0f, "The bridge deck is a solid elevated shooting platform");
+                const float footY = bridgeTravel.minimum.y - guard.GetCapsuleComponent().GetHalfHeight();
+                check(std::abs(footY - deck.position.y) < .08f && bridgeTravel.minimum.x < probe.x - 4.0f &&
+                    bridgeTravel.maximum.x > probe.x + 4.0f && bridgeTravel.maximum.z - bridgeTravel.minimum.z < .1f,
+                    "The bridge guard reaches both ends and returns along the deck");
+                report << "bridge_deck_m=" << deck.position.y << " patrol_span_m=" << bridgeTravel.maximum.x - bridgeTravel.minimum.x << std::endl;
+                CheckBridgeShot(test, world, player, tick, report, check);
+                CheckBridgeStairs(player, deck.position.y, tick, check);
+                check(enterMap(PhysicsDemo::MapId::Flat) && test.GetDummyCount() == 3 && !world.FindActor(guardHandle) &&
+                    test.GetProjectiles().empty(), "Leaving the castle removes the bridge guard and its attached arrow");
+                check(enterMap(mapId) && test.GetDummyCount() == 4 && !test.IsPatrolEnabled() &&
+                    test.GetDummyHealth(3) == RagdollImpactTest::MaximumDummyHealth && test.SetPatrolEnabled(true),
+                    "Re-entering the castle restores exactly one bridge guard");
+            }
         }
 
         Character& target = *test.GetDummy(1);
@@ -1809,7 +1903,7 @@ namespace
             float(Length(test.GetDummy(2)->GetActorLocation() - third)) > 1.0f, "The other two dummies keep walking at full health");
         Character& survivor = *test.GetDummy(0);
         const Vector3 moving = survivor.GetActorLocation();
-        check(test.SetPatrolEnabled(false) && !test.IsPatrolEnabled() && test.GetDummyCount() == 3 &&
+        check(test.SetPatrolEnabled(false) && !test.IsPatrolEnabled() && test.GetDummyCount() == 4 &&
             test.GetDummy(1) == &target && target.GetLifeState() == CharacterLifeState::Dying && test.GetProjectiles() == arrows,
             "Turn off patrol without resetting the wounded group or its arrow");
         for (int frame = 0; frame < 30; ++frame)
@@ -1840,6 +1934,10 @@ namespace
         }
         check(float(Length(target.GetActorLocation() - revived)) > .8f &&
             target.GetMesh().GetAnimInstance().IsPlaying(), "The revived dummy walks again");
+        const ActorHandle bridgeGuard = test.GetDummy(RagdollImpactTest::GroundPatrolDummyCount)->GetHandle();
+        check(enterMap(PhysicsDemo::MapId::Gatehouse) && !test.IsPatrolEnabled() && test.GetDummyCount() == 4 &&
+            test.GetDummy(RagdollImpactTest::GroundPatrolDummyCount)->GetHandle() == bridgeGuard,
+            "Reloading the castle keeps the same four dummies and restores idle mode");
     }
 
     void ValidateDummyArrowHealth(RagdollImpactTest& test, World& world, Character& player, std::ostream& report,
