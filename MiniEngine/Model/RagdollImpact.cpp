@@ -1110,7 +1110,8 @@ namespace PARS
             RefreshCharacterImpactFilters();
             SyncCharacterCapsule();
         }
-        if (m_CharacterCapsuleBody->getMass() != mass)
+        // PhysX가 저장하는 역질량을 비교해야 왕복 반올림으로 직전 스텝의 접촉을 매번 지우지 않는다.
+        if (m_CharacterCapsuleBody->getInvMass() != 1.0f / mass)
         {
             if (!PxRigidBodyExt::setMassAndUpdateInertia(*m_CharacterCapsuleBody, mass))
             {

@@ -12,10 +12,14 @@ using namespace physx;
 
 namespace
 {
-    constexpr float MaximumRestSpeed = .25f;
     constexpr float FirstLandingTurnFraction = .6f;
     constexpr float TorsoLeanPeakTime = .1f;
     constexpr float MaximumTorsoLean = PxPi / 8.0f;
+
+    float GetSoleClearance(const FootSoleSample& foot)
+    {
+        return foot.contact.grounded ? 0.0f : *std::min_element(foot.distances.begin(), foot.distances.end());
+    }
 
     PxTransform RigidFrame(const Matrix4& matrix)
     {
@@ -46,7 +50,8 @@ bool SkeletalMeshComponent::ImpactWarmup::ApplyCapsuleImpacts(const std::vector<
         const bool originalDriver = contact.fromAnimatedCapsule && contact.capsuleGroup == approachGroup;
         const float limit = originalDriver ? PxMax(speed, approachVelocity.dot(direction)) : speed;
         const float effectiveMass = contact.fromAnimatedCapsule ? torsoMass : mass;
-        const float remaining = mass * limit - momentum.dot(direction);
+        // 충돌면으로 걸어 들어가던 속도는 실측 충격만큼 감속한다. 캡슐이 물러나는 속도가 제동을 제한하지 않게 한다.
+        const float remaining = mass * PxMax(0.0f, limit) - momentum.dot(direction);
         momentum += direction * PxClamp(remaining, 0.0f, impulse * (mass / effectiveMass));
     }
     return pushed;
@@ -114,7 +119,7 @@ PxTransform SkeletalMeshComponent::ImpactWarmup::GetPelvisBrace(const PxQuat& ro
     // 지지발을 둔 채 반응 시간만큼 골반이 밀려도 다리가 닿도록 수평 보폭에 필요한 높이 여유를 낸다.
     const float horizontalReach = PxMin(travelDistance, legLength);
     const float verticalReach = std::sqrt(PxMax(0.0f, legLength * legLength - horizontalReach * horizontalReach));
-    const float lowering = PxMin(PxMax(legLength - verticalReach, stride), maximumLowering) * weight;
+    const float lowering = PxMin(PxMax(legLength - verticalReach, stride) + landingPelvisLowering, maximumLowering) * weight;
     const float angle = std::atan2(PxMin(travelDistance, maximumLowering), legLength) * weight;
     const PxQuat tilt(angle, rotation.rotateInv(impactDirection).cross(up).getNormalized());
     const PxVec3 pivot = RigidFrame(sourceBones[pelvisNode]).p;
@@ -226,28 +231,25 @@ bool SkeletalMeshComponent::UpdateImpactWarmup(float deltaTime, const std::vecto
         return AdvanceImpactWarmup(deltaTime);
     }
 
-    const bool standing = m_StandingUpState == StandingUpState::None && !IsBlendingToKinematic() &&
+    const bool canStep = m_StandingUpState == StandingUpState::None && !IsBlendingToKinematic() &&
         !IsFalling() && !IsGroundFallActive() && (!IsRagdoll() || (IsActiveRagdoll() && m_Ragdoll.IsRootSupported())) &&
+        !m_Ragdoll.HasWound() && !IsOwnerDying() &&
         sample.hasComProjection && sample.hasCenterOfMassVelocity && sample.totalMass > 0 &&
         sample.feet[0].available && sample.feet[0].leg.available && sample.feet[1].available && sample.feet[1].leg.available;
-    if (standing && m_ImpactWarmup.wasResting && !projectile && !m_Ragdoll.HasWound() &&
+    // 동적 바디가 이미 받고 있는 지속 밀기는 예열로 다시 인계하지 않는다.
+    if (canStep && m_ImpactWarmup.couldStepBeforeImpact && !projectile && (!IsRagdoll() || newCapsuleHit) &&
         impulse.magnitude() >= ImpactWarmup::MinimumImpactSpeedChange * sample.totalMass &&
-        !IsOwnerDying() && BeginImpactWarmup(responses, impulse, capsuleYawSpeed, deltaTime))
+        BeginImpactWarmup(responses, impulse, capsuleYawSpeed, deltaTime))
     {
         return AdvanceImpactWarmup(deltaTime);
     }
-    // 접근 감지로 이미 동적으로 바뀌었더라도, 피격 전 완료 틱의 속도로 정지 여부를 판단한다.
-    const PxVec3 velocity(sample.centerOfMassVelocity.x, 0, sample.centerOfMassVelocity.z);
-    const bool idle = m_AnimInstance->GetAnimationName(m_AnimInstance->GetCurrentAnimationIndex()) == "Idle";
     const Character* character = dynamic_cast<const Character*>(&GetOwner());
-    const bool quietFeet = std::all_of(sample.feet.begin(), sample.feet.end(), [](const FootSoleSample& foot) -> bool
-    {
-        return foot.contact.grounded || *std::min_element(foot.distances.begin(), foot.distances.end()) < .06f;
-    });
-    m_ImpactWarmup.wasResting = standing && character && !sample.footstep.IsInProgress() && (idle || quietFeet) &&
-        character->GetCharacterMovement().GetLocomotionSpeed() <= MaximumRestSpeed &&
-        sample.centerOfMassVelocity.magnitudeSquared() <= MaximumRestSpeed * MaximumRestSpeed;
-    m_ImpactWarmup.restVelocity = velocity;
+    const bool groundedMovement = character && character->CanControlMovement() && character->GetCharacterMovement().IsMovingOnGround();
+    // 한 발로 지지하는 보행도 포함한다. 충돌 전 수평 속도는 예열의 초기 운동량으로 넘긴다.
+    constexpr float groundTolerance = .06f;
+    m_ImpactWarmup.couldStepBeforeImpact = canStep && character && !sample.footstep.IsInProgress() &&
+        (groundedMovement || PxMin(GetSoleClearance(sample.feet[0]), GetSoleClearance(sample.feet[1])) < groundTolerance);
+    m_ImpactWarmup.preImpactVelocity = PxVec3(sample.centerOfMassVelocity.x, 0, sample.centerOfMassVelocity.z);
     return false;
 }
 
@@ -259,7 +261,7 @@ bool SkeletalMeshComponent::BeginImpactWarmup(const std::vector<RagdollImpactRes
     {
         return false;
     }
-    // 다른 서기 클립에서 멈춰 있었어도 현재 자세에서 출발하고, 인계 후에는 기존 Idle 회복기를 사용한다.
+    // 걷거나 서 있던 현재 자세에서 출발하고, 인계 후에는 기존 Idle 회복기를 사용한다.
     const uint32_t currentClip = m_AnimInstance->GetCurrentAnimationIndex();
     const uint32_t idleClip = GetIdleAnimationIndex();
     if (idleClip == UINT32_MAX)
@@ -314,7 +316,7 @@ bool SkeletalMeshComponent::BeginImpactWarmup(const std::vector<RagdollImpactRes
     }
     next.mass = sample.totalMass;
     next.impactDirection = impulse.getNormalized();
-    next.momentum = m_ImpactWarmup.restVelocity * next.mass;
+    next.momentum = m_ImpactWarmup.preImpactVelocity * next.mass;
     const std::vector<RagdollBodyImpulse>& impacts = m_Ragdoll.GetExternalImpacts();
     // 예열 전에 남아 있던 피격 반응은 전신 물리로 돌아갈 때까지 경과 시간만 갱신한다.
     next.reaction = m_Ragdoll.GetImpactReaction();
@@ -389,6 +391,35 @@ bool SkeletalMeshComponent::BeginImpactWarmup(const std::vector<RagdollImpactRes
     }
     const PxVec3 spacing = next.componentRotation.rotate(next.legs[0].targetSole.p - next.legs[1].targetSole.p);
     next.firstFoot = spacing.dot(next.steps[0].stride) >= 0 ? 0u : 1u;
+    const std::array<float, 2> clearance{GetSoleClearance(sample.feet[0]), GetSoleClearance(sample.feet[1])};
+    constexpr float soleHeightTolerance = .01f;
+    if (PxAbs(clearance[0] - clearance[1]) > soleHeightTolerance)
+    {
+        // 양발 높이가 비슷하면 밀리는 방향으로 디디고, 한 발이 들려 있으면 그 발의 스윙을 이어간다.
+        next.firstFoot = clearance[0] > clearance[1] ? 0u : 1u;
+    }
+    PhysicsWorld& physics = *character->GetWorld()->GetPhysicsWorld();
+    if (clearance[next.firstFoot] > soleHeightTolerance)
+    {
+        // 보행 자세에서 발끝이 바닥까지 내려오는 거리를 첫 착지에 반영한다.
+        const FootSoleSample& swing = sample.feet[next.firstFoot];
+        const PxVec3& lowest = *std::min_element(swing.corners.begin(), swing.corners.end(),
+            [](const PxVec3& a, const PxVec3& b) -> bool
+            {
+                return a.y < b.y;
+            });
+        const TwoBoneIKInput& leg = next.legs[next.firstFoot];
+        PxRaycastHit ground;
+        if (physics.Raycast(lowest, PxVec3(0, -(leg.thighLength + leg.calfLength), 0), ground, character) &&
+            ground.normal.y >= std::cos(PxPi * .25f))
+        {
+            next.firstFootLowering = ground.distance;
+            // 첫발은 발끝부터, 둘째 발은 발바닥을 평평하게 디딜 수 있게 골반에도 착지 높이를 반영한다.
+            const FootSoleSample& stance = sample.feet[1u - next.firstFoot];
+            const float stanceHeight = float(stance.soleWorld.GetW().GetY()) - sample.projectedCenterOfMass.y;
+            next.landingPelvisLowering = PxMax(next.firstFootLowering, stanceHeight);
+        }
+    }
     // 두 발을 디딜 시간만큼 첫 충격의 회전을 인계한다. 발이 밀려나는 방향은 보폭에만 사용한다.
     next.turnYaw = PlanCapsuleImpactTurn(capsuleYawSpeed, 2.0f * next.steps[0].duration);
     const PxQuat landingTurn(next.turnYaw, PxVec3(0, 1, 0));
@@ -433,7 +464,6 @@ bool SkeletalMeshComponent::BeginImpactWarmup(const std::vector<RagdollImpactRes
     sweep.halfHeight = capsule.GetHalfHeight();
     sweep.centre = PxVec3(sample.centerOfMass.x, sample.projectedCenterOfMass.y + sweep.halfHeight, sample.centerOfMass.z);
     // 실제 이동 캡슐을 끈 대기 더미도 같은 환경 스윕으로 벽과 바닥을 따른다.
-    PhysicsWorld& physics = *character->GetWorld()->GetPhysicsWorld();
     physics.MoveQueryCapsule(sweep, PxVec3(0), true, false);
     PxRaycastHit ground;
     if (physics.Raycast(sample.projectedCenterOfMass + PxVec3(0, .06f, 0), PxVec3(0, -.12f, 0), ground, character))
@@ -558,6 +588,10 @@ bool SkeletalMeshComponent::AdvanceImpactWarmup(float deltaTime)
         const PxVec3 start = first ? PxVec3(0) : (swing ? -firstStride : firstStride);
         const PxVec3 end = swing ? stride : -stride;
         leg.targetSole.p += start * (1.0f - smooth) + end * smooth + tangent;
+        if (side == warmup.firstFoot)
+        {
+            leg.targetSole.p -= localUp * (warmup.firstFootLowering * (first ? smooth : 1.0f));
+        }
         if (swing)
         {
             const float lift = 4.0f * t * (1.0f - t);

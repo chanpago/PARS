@@ -665,8 +665,8 @@ namespace PARS
         const bool impact = impactVelocity >= m_RecoverySettings.impactVelocity;
         if (!IsRagdoll())
         {
-            // 큰 몸 충돌은 정지 상태에서 실제 수평 충격량을 받은 뒤 예열 여부를 결정한다.
-            const float deferCapsule = m_ImpactWarmup.wasResting ? ImpactWarmup::MinimumImpactSpeedChange : PX_MAX_F32;
+            // 발을 디딜 수 있으면 몸통 캡슐이 실제로 전달한 수평 충격량으로 예열 여부를 결정한다.
+            const float deferCapsule = m_ImpactWarmup.couldStepBeforeImpact ? 0.0f : PX_MAX_F32;
             const bool approaching = m_Ragdoll.HasApproachingImpact(m_RecoverySettings.impactVelocity, deferCapsule);
             Character* character = dynamic_cast<Character*>(&GetOwner());
             const bool movingCapsule = character && character->GetCharacterMovement().IsTickEnabled() &&

@@ -144,7 +144,7 @@ namespace PARS
             std::array<TwoBoneIKInput, 2> legs;
             std::array<ImpactWarmupStep, 2> steps;
             physx::PxQuat componentRotation{physx::PxIdentity};
-            physx::PxVec3 restVelocity{0};
+            physx::PxVec3 preImpactVelocity{0};
             physx::PxVec3 momentum{0};
             physx::PxVec3 approachVelocity{0};
             physx::PxVec3 sweepStart{0};
@@ -158,12 +158,14 @@ namespace PARS
             float slideDeceleration = 0;
             float stepTime = 0;
             float turnYaw = 0;
+            float firstFootLowering = 0;
+            float landingPelvisLowering = 0;
             std::array<float, 2> landingSoleYaw{};
             int pelvisNode = -1;
             uint32_t approachGroup = 0;
             uint32_t firstFoot = 0;
             uint32_t landings = 0;
-            bool wasResting = false;
+            bool couldStepBeforeImpact = false;
         };
 
     public:

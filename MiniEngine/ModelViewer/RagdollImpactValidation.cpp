@@ -1586,7 +1586,7 @@ using namespace physx;
 namespace
 {
     void CheckPatrolBodyContact(RagdollImpactTest& test, Character& player, bool walk, const std::function<void()>& tick,
-        std::ostream& report, const std::function<void(bool, const char*)>& check)
+        std::ostream& report, const std::function<void(bool, const char*)>& check, bool expectWarmup = true)
     {
         Character& target = *test.GetDummy(1);
         PlayerController* controller = dynamic_cast<PlayerController*>(player.GetController());
@@ -1604,33 +1604,71 @@ namespace
         float closest = 2.0f;
         std::string bone;
         float impulse = 0;
-        bool wasWalking = false;
-        bool reacted = false;
-        for (int frame = 0; frame < 150 && (bone.empty() || !reacted); ++frame)
+        float receiverSpeed = 0;
+        float contactSeparation = 0;
+        int contactFrame = -1;
+        int warmupFrame = -1;
+        int activeFrame = -1;
+        int warmupTicks = 0;
+        uint32_t warmupLandings = 0;
+        for (int frame = 0; frame < 150 && (bone.empty() || activeFrame < 0); ++frame)
         {
+            const float speed = target.GetCharacterMovement().GetGroundSpeed();
             tick();
-            wasWalking = wasWalking || (!target.IsRagdoll() && target.GetCharacterMovement().GetGroundSpeed() > .8f);
             Vector3 separation = target.GetActorLocation() - player.GetActorLocation();
             separation.SetY(0);
-            closest = (std::min)(closest, float(Length(separation)));
+            const float distance = Length(separation);
+            closest = (std::min)(closest, distance);
             for (const CharacterImpactSnapshot& hit : player.GetCharacterImpact().GetAppliedImpacts())
             {
                 if (hit.target == target.GetHandle() && hit.normalImpulse > 0 && bone.empty())
                 {
                     bone = hit.hitBone;
                     impulse = hit.normalImpulse;
+                    receiverSpeed = speed;
+                    contactSeparation = distance;
+                    contactFrame = frame;
                 }
             }
-            reacted = reacted || target.IsRagdoll() || target.GetMesh().IsImpactWarmupActive();
+            if (target.GetMesh().IsImpactWarmupActive())
+            {
+                if (warmupFrame < 0)
+                {
+                    warmupFrame = frame;
+                }
+                ++warmupTicks;
+                warmupLandings = (std::max)(warmupLandings, target.GetMesh().GetImpactWarmupLandings());
+            }
+            if (target.GetMesh().IsActiveRagdoll() && activeFrame < 0)
+            {
+                activeFrame = frame;
+            }
         }
         controller->SetMoveInput(0, 0, false);
         report << "player_walking=" << walk << " closest_m=" << closest << " first_bone=" << bone
-               << " normal_impulse_Ns=" << impulse << " receiver_reacted=" << reacted << std::endl;
-        check(wasWalking && player.GetMesh().GetRagdoll().HasCharacterCapsule() && !receiver.HasCharacterCapsule(),
+               << " normal_impulse_Ns=" << impulse << " contact_frame=" << contactFrame << " warmup_frame=" << warmupFrame
+               << " warmup_ticks=" << warmupTicks << " landings=" << warmupLandings << " active_frame=" << activeFrame << std::endl;
+        check(receiverSpeed > .8f && player.GetMesh().GetRagdoll().HasCharacterCapsule() && !receiver.HasCharacterCapsule(),
             "The walking dummy receives the player's independent capsule");
         const int body = target.GetMesh().GetPhysicsAsset()->FindBody(bone);
-        check(body >= 0 && receiver.IsCharacterImpactBody(static_cast<size_t>(body)) && reacted,
-            "The first solver contact hits the patrolling dummy's torso and triggers its physical reaction");
+        check(body >= 0 && receiver.IsCharacterImpactBody(static_cast<size_t>(body)),
+            "The first solver contact hits the patrolling dummy's torso");
+        if (expectWarmup)
+        {
+            check(contactFrame >= 0 && warmupFrame >= contactFrame && warmupFrame <= contactFrame + 1 &&
+                warmupTicks > 1 && activeFrame == warmupFrame + warmupTicks,
+                "A strong torso impact takes the walking receiver through warmup before active ragdoll");
+            if (!walk)
+            {
+                check(warmupLandings == 2 && closest > .5f * contactSeparation,
+                    "The patrol brakes against the stationary player and plants both warmup steps");
+            }
+        }
+        else
+        {
+            check(contactFrame >= 0 && activeFrame >= contactFrame && warmupTicks == 0,
+                "A light torso impact on the same patrol takes the ordinary physical reaction");
+        }
     }
 
     void ValidateDummyPatrol(RagdollImpactTest& test, World& world, Character& player, std::ostream& report,
@@ -1646,8 +1684,22 @@ namespace
         world.SetPhysicsTimeScale(1.0f);
         test.SetContactCheckEnabled(false);
         check(test.IsPatrolEnabled() && test.GetDummyCount() == 3, "Start the scene with three patrol dummies");
+        CharacterImpactComponent& source = player.GetCharacterImpact();
+        const CharacterImpactSettings originalCapsule = source.GetSettings();
+        const ImpactImpulseSettings originalImpulse = source.GetImpactImpulseSettings();
+        CharacterImpactSettings capsule = originalCapsule;
+        capsule.collisionMass = 40.0f;
+        ImpactImpulseSettings impulse;
+        impulse.torqueMultiplier = 1.0f;
+        std::string error;
+        check(source.SetSettings(capsule, error) && source.SetImpactImpulseSettings(impulse), "Use measured player capsule impulses");
         CheckPatrolBodyContact(test, player, true, tick, report, check);
         CheckPatrolBodyContact(test, player, false, tick, report, check);
+        // 13kg은 역질량에서 복원한 값이 원래 float와 달라진다. 약한 접촉도 다음 틱까지 보존되는지 확인한다.
+        capsule.collisionMass = 13.0f;
+        check(source.SetSettings(capsule, error), "Use a light capsule for the same collision");
+        CheckPatrolBodyContact(test, player, false, tick, report, check, false);
+        check(source.SetSettings(originalCapsule, error) && source.SetImpactImpulseSettings(originalImpulse), "Restore the player capsule");
         for (uint32_t map = 0; map < static_cast<uint32_t>(PhysicsDemo::MapId::Count); ++map)
         {
             check(enterMap(static_cast<PhysicsDemo::MapId>(map)) && test.IsPatrolEnabled(), "Keep the patrol when changing maps");

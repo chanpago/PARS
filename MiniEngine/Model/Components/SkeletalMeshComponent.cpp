@@ -223,7 +223,7 @@ namespace PARS
             responses = m_Ragdoll.GetImpactResponses(impacts);
         }
         // 예열이 시작되면 같은 충격을 키네마틱 자세가 이어받으므로 동적 바디 적용을 그 결정 뒤로 미룬다.
-        const bool capsuleWarmup = (m_ImpactWarmup.wasResting || IsImpactWarmupActive()) &&
+        const bool capsuleWarmup = (m_ImpactWarmup.couldStepBeforeImpact || IsImpactWarmupActive()) &&
             std::any_of(responses.begin(), responses.end(), [](const RagdollImpactResponse& response) -> bool
             {
                 return response.fromCharacterCapsule;
