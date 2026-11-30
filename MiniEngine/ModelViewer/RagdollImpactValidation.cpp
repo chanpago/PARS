@@ -1,5 +1,6 @@
 ﻿#include "RagdollImpactTest.h"
 #include "GameFramework/Character.h"
+#include "PhysicsDemo.h"
 #include "GameFramework/World.h"
 #include "GameFramework/PlayerController.h"
 #include "PreviewAnimInstance.h"
@@ -1584,6 +1585,132 @@ using namespace physx;
 
 namespace
 {
+    void ValidateDummyPatrol(RagdollImpactTest& test, World& world, Character& player, std::ostream& report,
+        const std::function<bool(PhysicsDemo::MapId)>& enterMap, const std::function<void(bool, const char*)>& check)
+    {
+        const float dt = static_cast<float>(PhysicsWorld::FixedDeltaTime);
+        const std::function<void()> tick = [&]() -> void
+        {
+            world.Tick(dt);
+            test.Update();
+        };
+        world.SetPhysicsPaused(false);
+        world.SetPhysicsTimeScale(1.0f);
+        test.SetContactCheckEnabled(false);
+        check(test.IsPatrolEnabled() && test.GetDummyCount() == 3, "Start the scene with three patrol dummies");
+        for (uint32_t map = 0; map < static_cast<uint32_t>(PhysicsDemo::MapId::Count); ++map)
+        {
+            check(enterMap(static_cast<PhysicsDemo::MapId>(map)) && test.IsPatrolEnabled(), "Keep the patrol when changing maps");
+            std::array<Vector3, 3> start;
+            std::array<Vector3, 3> previous;
+            std::array<float, 3> travel{};
+            std::array<bool, 3> completedLap{};
+            for (size_t index = 0; index < start.size(); ++index)
+            {
+                start[index] = test.GetDummy(index)->GetActorLocation();
+            }
+            previous = start;
+            float minimumSeparation = (std::numeric_limits<float>::max)();
+            float maximumStep = 0;
+            float maximumHeightChange = 0;
+            for (int frame = 0; frame < 1320; ++frame)
+            {
+                tick();
+                for (size_t index = 0; index < start.size(); ++index)
+                {
+                    const Vector3 position = test.GetDummy(index)->GetActorLocation();
+                    const float step = Length(position - previous[index]);
+                    travel[index] += step;
+                    previous[index] = position;
+                    maximumStep = (std::max)(maximumStep, step);
+                    maximumHeightChange = (std::max)(maximumHeightChange, std::abs(float((position - start[index]).GetY())));
+                    completedLap[index] = completedLap[index] || (travel[index] > 12.0f && float(Length(position - start[index])) < .50f);
+                    const Vector3 next = test.GetDummy((index + 1) % start.size())->GetActorLocation();
+                    minimumSeparation = (std::min)(minimumSeparation, float(Length(next - position)));
+                }
+            }
+            report << "map=" << map << " travel=" << travel[0] << "," << travel[1] << "," << travel[2]
+                   << " separation=" << minimumSeparation << " max_step=" << maximumStep << " height_change=" << maximumHeightChange << std::endl;
+            for (size_t index = 0; index < start.size(); ++index)
+            {
+                const AnimInstance& animation = test.GetDummy(index)->GetMesh().GetAnimInstance();
+                check(completedLap[index] && travel[index] > 18.0f && animation.IsPlaying() &&
+                    animation.GetAnimationName(animation.GetCurrentAnimationIndex()) == "Walking", "Each dummy walks a full lap and keeps patrolling");
+            }
+            check(minimumSeparation > 1.0f && maximumStep < .10f && maximumHeightChange < .25f,
+                "Patrols stay apart and on the ground without teleporting");
+        }
+
+        Character& target = *test.GetDummy(1);
+        Ragdoll& ragdoll = target.GetMesh().GetRagdoll();
+        PhysicsAsset fixture = *target.GetMesh().GetPhysicsAsset();
+        const int head = fixture.FindBody("mixamorig1:Head");
+        check(head >= 0, "Locate the moving target's head");
+        fixture.bodies[head].arrowDamage = RagdollImpactTest::MaximumDummyHealth;
+        test.RememberPhysicsAsset(fixture);
+        check(test.Reset(), "Reset all patrols with the damage fixture");
+        for (int frame = 0; frame < 60; ++frame)
+        {
+            tick();
+        }
+        const Vector3 first = test.GetDummy(0)->GetActorLocation();
+        const Vector3 third = test.GetDummy(2)->GetActorLocation();
+        PxGeometryHolder geometry;
+        PxTransform inBone;
+        PxTransform shape;
+        check(target.GetCharacterMovement().GetGroundSpeed() > .8f && ragdoll.GetBodyCollisionShape(head, geometry, inBone, shape),
+            "Aim at the second dummy while it is walking");
+        const Vector3 point(shape.p.x, shape.p.y, shape.p.z);
+        const Vector3 eye = point + Vector3(0, 2, 0);
+        player.GetCharacterMovement().SetTickEnabled(false);
+        // 카메라와 발사 원점을 어긋나게 해 실제 본 조준점으로 발사 방향이 수렴하는지 확인한다.
+        check(player.SetActorLocation(eye + Vector3(.5f, -.15f, 0)) &&
+            test.SetProjectileSettings(ImpactProjectileType::Arrow, ImpactProjectileSettings::ArrowDefaults()) &&
+            test.FireAimed(player, eye, point - eye), "Fire an aimed arrow at the moving dummy");
+        for (int frame = 0; frame < 30 && target.GetLifeState() == CharacterLifeState::Alive; ++frame)
+        {
+            tick();
+        }
+        check(target.GetLifeState() == CharacterLifeState::Dying && !target.GetMesh().GetAnimInstance().IsPlaying(),
+            "The lethal hit immediately stops the walking clip");
+        for (int frame = 0; frame < 90; ++frame)
+        {
+            tick();
+        }
+        const std::vector<PxRigidDynamic*> arrows = test.GetProjectiles();
+        const PhysicsProjectileAttachment* hit = arrows.empty() ? nullptr : world.GetPhysicsWorld()->GetProjectileAttachment(*arrows.front());
+        const std::vector<ImpactProjectileVisual> visuals = test.GetProjectileVisuals();
+        PxTransform bonePose;
+        check(hit && hit->targetOwner == &target && hit->targetName == fixture.bodies[head].bone && visuals.size() == 1 &&
+            ragdoll.GetBodyPose(hit->targetName, bonePose), "The arrow stays attached to the second dummy's head");
+        const PxVec3 embeddedPoint = visuals.front().pose.transform(PxVec3(visuals.front().length * .4f, 0, 0));
+        check((embeddedPoint - bonePose.transform(hit->localPose.p)).magnitude() < .001f, "The rendered arrow follows the struck bone");
+        check(test.GetDummyHealth(1) == 0 && target.GetLifeState() == CharacterLifeState::Dying && target.IsRagdoll() &&
+            target.GetCharacterMovement().GetLocomotionSpeed() < .01f, "Only the struck dummy stops patrolling and enters Dying");
+        check(test.GetDummyHealth(0) == 100 && test.GetDummyHealth(2) == 100 &&
+            float(Length(test.GetDummy(0)->GetActorLocation() - first)) > 1.0f &&
+            float(Length(test.GetDummy(2)->GetActorLocation() - third)) > 1.0f, "The other two dummies keep walking at full health");
+        check(test.Reset() && test.GetDummyHealth(1) == 100 && test.GetProjectiles().empty(), "Reset revives the patrol and clears its arrows");
+        const Vector3 revived = target.GetActorLocation();
+        for (int frame = 0; frame < 60; ++frame)
+        {
+            tick();
+        }
+        check(float(Length(target.GetActorLocation() - revived)) > .8f &&
+            target.GetMesh().GetAnimInstance().IsPlaying(), "The revived dummy walks again");
+        check(test.SetPatrolEnabled(false) && test.GetDummyCount() == 1, "Return to a single idle target");
+        world.CollectGarbage();
+        const Vector3 stationary = test.GetDummy()->GetActorLocation();
+        for (int frame = 0; frame < 60; ++frame)
+        {
+            tick();
+        }
+        const AnimInstance& idle = test.GetDummy()->GetMesh().GetAnimInstance();
+        check(float(Length(test.GetDummy()->GetActorLocation() - stationary)) < .001f &&
+            idle.GetAnimationName(idle.GetCurrentAnimationIndex()) == "Idle", "The idle target stays at its spawn");
+        check(test.SetPatrolEnabled(true) && test.GetDummyCount() == 3, "Re-enable all three patrols");
+    }
+
     void ValidateDummyArrowHealth(RagdollImpactTest& test, World& world, Character& player, std::ostream& report,
         const std::function<void(bool, const char*)>& check)
     {
@@ -1724,7 +1851,8 @@ namespace
     }
 }
 
-bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character& player, const std::wstring& path)
+bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character& player, const std::wstring& path,
+    const std::function<bool(PhysicsDemo::MapId)>& enterMap)
 {
     std::ofstream report(path);
     const std::function<void(bool, const char*)> check = [&](bool condition, const char* message) -> void
@@ -1737,6 +1865,12 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
     };
     try
     {
+        uint32_t patrol = 0;
+        if (CommandLineArgs::GetInteger(L"dummypatrol", patrol) && patrol != 0)
+        {
+            ValidateDummyPatrol(test, world, player, report, enterMap, check);
+            return true;
+        }
         uint32_t arrowHealth = 0;
         if (CommandLineArgs::GetInteger(L"arrowhealth", arrowHealth) && arrowHealth != 0)
         {

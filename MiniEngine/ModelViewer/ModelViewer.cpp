@@ -53,7 +53,7 @@
 #include "FootSoleDebug.h"
 #include "RagdollImpactTest.h"
 bool RunRagdollImpactValidation(RagdollImpactTest& test, PARS::World& world, PARS::Character& player,
-    const std::wstring& path);
+    const std::wstring& path, const std::function<bool(PhysicsDemo::MapId)>& enterMap);
 bool RunHorizontalBalanceValidation(RagdollImpactTest& test, PARS::World& world, PARS::Character& player,
     const std::wstring& path);
 bool RunCharacterBodyImpactValidation(RagdollImpactTest& test, PARS::World& world, PARS::Character& player,
@@ -645,7 +645,11 @@ void ModelViewer::Startup(void)
                 }
                 if (m_ImpactTest && GetPreviewCharacter())
                 {
-                    RunRagdollImpactValidation(*m_ImpactTest, m_World, *GetPreviewCharacter(), ragdollReport);
+                    RunRagdollImpactValidation(*m_ImpactTest, m_World, *GetPreviewCharacter(), ragdollReport,
+                        [this](PhysicsDemo::MapId map) -> bool
+                        {
+                            return EnterMap(map);
+                        });
                 }
                 std::wstring capture;
                 m_RagdollTestDone = !CommandLineArgs::GetString(L"impactcapture", capture);
@@ -1210,14 +1214,17 @@ void ModelViewer::LoadAnimationPreview(bool forceRebuild)
         m_ImpactTest->LoadImpactSettings(*character,
             m_DefaultPAPath.substr(0, impactDirectory + 1) + "Projectile.settings.json");
         const std::shared_ptr<const Model> dummyMesh = Renderer::LoadModel(characterDirectory + L"Gameplay/Erika Archer.gltf", forceRebuild);
-        if (!m_ImpactTest->Initialize(dummyMesh, *mesh.GetPhysicsAsset(), motionSource))
+        RagdollImpactTest::RegisterAnimations registerDummyAnimations = [convertedDirectory, forceRebuild, animationModels,
+            shoveClips, shoulderClips](PARS::SkeletalMeshComponent& dummy, std::string& error) mutable -> bool
+        {
+            return RegisterRagdollAnimations(dummy, convertedDirectory, forceRebuild, animationModels, shoveClips, shoulderClips, error);
+        };
+        uint32_t patrol = IsAutomatedViewerRun() ? 0u : 1u;
+        CommandLineArgs::GetInteger(L"dummypatrol", patrol);
+        if (!m_ImpactTest->Initialize(dummyMesh, *mesh.GetPhysicsAsset(), motionSource,
+            std::move(registerDummyAnimations), patrol != 0))
         {
             m_RagdollMessage = m_ImpactTest->GetStatusMessage();
-            m_ImpactTest.reset();
-        }
-        else if (!RegisterRagdollAnimations(m_ImpactTest->GetDummy()->GetMesh(), convertedDirectory, forceRebuild, animationModels,
-            shoveClips, shoulderClips, m_RagdollMessage))
-        {
             m_ImpactTest.reset();
         }
         else
@@ -1776,9 +1783,15 @@ void ModelViewer::ApplyPendingPhysicsAssetSave()
     const PARS::PhysicsAsset& asset = *pending;
     std::vector<PARS::SkeletalMeshComponent*> meshes{&character->GetMesh()};
 #if defined(_M_X64)
-    if (m_ImpactTest && m_ImpactTest->GetDummy())
+    if (m_ImpactTest)
     {
-        meshes.push_back(&m_ImpactTest->GetDummy()->GetMesh());
+        for (size_t index = 0; index < m_ImpactTest->GetDummyCount(); ++index)
+        {
+            if (PARS::Character* dummy = m_ImpactTest->GetDummy(index))
+            {
+                meshes.push_back(&dummy->GetMesh());
+            }
+        }
     }
 #endif
     std::vector<PARS::PhysicsAsset> previous;

@@ -4,6 +4,7 @@
 #include "ImpactProjectile.h"
 #include "PhysicsAsset.h"
 #include "GameFramework/Actor.h"
+#include <functional>
 
 class Model;
 namespace PARS
@@ -15,6 +16,9 @@ namespace PARS
 
 class RagdollImpactTest
 {
+public:
+    using RegisterAnimations = std::function<bool(PARS::SkeletalMeshComponent&, std::string&)>;
+
 private:
     class Dummy;
 
@@ -37,8 +41,10 @@ public:
     ~RagdollImpactTest();
 
 public:
-    bool Initialize(std::shared_ptr<const Model> dummyMesh, const PARS::PhysicsAsset& asset, const PARS::AnimInstance& motionSource);
+    bool Initialize(std::shared_ptr<const Model> dummyMesh, const PARS::PhysicsAsset& asset,
+        const PARS::AnimInstance& motionSource, RegisterAnimations registerAnimations, bool patrol);
     bool Reset();
+    bool SetPatrolEnabled(bool enabled);
     bool SetAutomaticSupport(bool enabled);
     bool FireFrom(const PARS::Character& player);
     bool FireAimed(const PARS::Character& player, Math::Vector3 cameraPosition, Math::Vector3 cameraDirection);
@@ -55,6 +61,9 @@ public:
     void BuildLines(std::vector<physx::PxDebugLine>& lines);
 
 private:
+    Dummy* SpawnDummy(const std::shared_ptr<const Model>& model, const PARS::AnimInstance& motionSource);
+    bool ResetDummy(Dummy& dummy, size_t index);
+    void DestroyDummiesFrom(size_t first);
     void ClearContactCheck();
     void DrawBodyImpactUI(PARS::Character* player);
     void DrawImpactSettingsUI(PARS::Character* player);
@@ -91,8 +100,16 @@ public:
     bool SetProjectileSettings(float mass, float speed, float bodyImpulse = 0, float torqueMultiplier = 0,
         float partImpulse = 0, float radius = DefaultProjectileRadius);
     bool SetProjectileSettings(ImpactProjectileType type, const ImpactProjectileSettings& settings);
-    PARS::Character* GetDummy() const;
-    int GetDummyHealth() const;
+    PARS::Character* GetDummy(size_t index = 0) const;
+    int GetDummyHealth(size_t index = 0) const;
+    size_t GetDummyCount() const
+    {
+        return m_Dummies.size();
+    }
+    bool IsPatrolEnabled() const
+    {
+        return GetDummyCount() == PatrolDummyCount;
+    }
     std::vector<physx::PxRigidDynamic*> GetProjectiles() const;
     std::vector<ImpactProjectileVisual> GetProjectileVisuals() const;
     float GetMaxHipsDisplacement() const
@@ -106,18 +123,21 @@ public:
 
 private:
     const ImpactProjectileSettings& GetSelectedProjectileSettings() const;
-    Dummy* FindDummy() const;
+    Dummy* FindDummy(size_t index = 0) const;
+    bool GetAttachmentPose(const PhysicsProjectileAttachment& hit, const physx::PxScene* scene, physx::PxTransform& pose) const;
 
 public:
     static constexpr float DefaultProjectileRadius = ImpactProjectileSettings{}.radius;
     static constexpr int MaximumDummyHealth = 100;
+    static constexpr size_t PatrolDummyCount = 3;
 
 private:
     Math::Vector3 m_HipsReference{Math::kZero};
     Math::Vector3 m_SpawnOrigin{3.5f, 0, -2.5f};
     Math::AffineTransform m_SpawnTransform{Math::kIdentity};
     PARS::World& m_World;
-    PARS::ActorHandle m_Dummy;
+    std::vector<PARS::ActorHandle> m_Dummies;
+    RegisterAnimations m_RegisterAnimations;
     PARS::PhysicsAsset m_Asset;
     FootSoleDebug& m_FootSoles;
     std::vector<Shot> m_Shots;

@@ -1,15 +1,18 @@
 ﻿#include "RagdollImpactTest.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/World.h"
+#include "LocomotionAnimInstance.h"
 #include "imgui.h"
 #pragma warning(push)
 #pragma warning(disable : 4100)
 #include "json.hpp"
 #pragma warning(pop)
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
+#include <utility>
 #include <Windows.h>
 
 using namespace Math;
@@ -24,6 +27,13 @@ namespace
     constexpr float MaximumArrowRadius = .05f;
     constexpr float MinimumArrowLength = .15f;
     constexpr float MaximumArrowLength = 1.5f;
+
+    // 각 맵의 더미 생성점을 기준으로 벽과 절벽 안쪽을 도는 순찰로다.
+    const std::array<Vector3, 6> PatrolOffsets =
+    {
+        Vector3(0, 0, 1.3f), Vector3(1, 0, 3.4f), Vector3(0, 0, 6),
+        Vector3(-4, 0, 6), Vector3(-6, 0, 3.6f), Vector3(-5, 0, 1.3f)
+    };
 
     bool ValidProjectileSettings(ImpactProjectileType type, const ImpactProjectileSettings& settings)
     {
@@ -102,29 +112,6 @@ namespace
         return data;
     }
 
-    bool GetAttachmentPose(const PhysicsProjectileAttachment& hit, const Character* dummy, const PxScene* scene, PxTransform& pose)
-    {
-        PxTransform targetPose(PxIdentity);
-        if (dummy && hit.targetOwner == dummy)
-        {
-            // 키네마틱 전환으로 물리 바디가 교체되어도 같은 본의 현재 자세를 찾는다.
-            if (!dummy->GetMesh().GetRagdoll().GetBodyPose(hit.targetName, targetPose))
-            {
-                return false;
-            }
-        }
-        else if (hit.target && hit.target->getScene() == scene)
-        {
-            targetPose = hit.target->getGlobalPose();
-        }
-        else
-        {
-            return false;
-        }
-        pose = targetPose * hit.localPose;
-        return true;
-    }
-
     std::wstring ImpactSettingsPath(const std::string& path)
     {
         const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0);
@@ -148,6 +135,24 @@ public:
     }
 
 public:
+    void PreparePhysics(float deltaTime) override
+    {
+        const SkeletalMeshComponent& mesh = GetMesh();
+        const bool reactingToImpact = m_Test.UsesAutomaticSupport() && IsRagdoll();
+        if (m_Test.IsPatrolEnabled() && GetLifeState() == CharacterLifeState::Alive && CanControlMovement() && !reactingToImpact &&
+            mesh.GetBalanceState() == CharacterBalanceState::Grounded && !mesh.IsBlendingToKinematic() && !mesh.IsFollowingStandingUpAnimation())
+        {
+            Vector3 position = GetActorLocation() - m_Test.m_SpawnOrigin;
+            position.SetY(0);
+            if (float(LengthSquare(PatrolOffsets[m_TargetWaypoint] - position)) < .25f * .25f)
+            {
+                SetTargetAfter(m_TargetWaypoint);
+            }
+            AddMovementInput(Normalize(PatrolOffsets[m_TargetWaypoint] - position));
+        }
+        Character::PreparePhysics(deltaTime);
+    }
+
     void FixedTick(float deltaTime) override
     {
         ApplyArrowHits();
@@ -189,12 +194,12 @@ private:
                 continue;
             }
             const PhysicsProjectileAttachment* hit = physics->GetProjectileAttachment(*shot.body);
-            if (!hit)
+            if (!hit || hit->targetOwner != this)
             {
                 continue;
             }
             // 더미에 꽂힌 화살만 실제로 맞은 바디의 피해량을 한 번 적용한다.
-            const int index = hit->targetOwner == this ? asset->FindBody(hit->targetName) : -1;
+            const int index = asset->FindBody(hit->targetName);
             if (index >= 0)
             {
                 const PhysicsBody& body = asset->bodies[index];
@@ -204,6 +209,11 @@ private:
                 if (m_Health == 0 && GetLifeState() == CharacterLifeState::Alive)
                 {
                     SetLifeState(CharacterLifeState::Dying);
+                    if (m_Test.IsPatrolEnabled())
+                    {
+                        // 낙상 자세를 잡기 전에도 걷기 클립이 다음 보폭으로 진행되지 않게 한다.
+                        GetMesh().GetAnimInstance().SetPlaying(false);
+                    }
                 }
             }
             shot.hitProcessed = true;
@@ -211,6 +221,11 @@ private:
     }
 
 public:
+    void SetTargetAfter(size_t waypoint)
+    {
+        m_TargetWaypoint = (waypoint + 1) % PatrolOffsets.size();
+    }
+
     int GetHealth() const
     {
         return m_Health;
@@ -229,6 +244,7 @@ public:
 private:
     RagdollImpactTest& m_Test;
     std::string m_LastHitBone;
+    size_t m_TargetWaypoint = 0;
     int m_Health = MaximumDummyHealth;
     int m_LastDamage = 0;
 };
@@ -237,29 +253,36 @@ RagdollImpactTest::~RagdollImpactTest()
 {
     ClearContactCheck();
     ClearProjectiles();
-    if (PARS::Character* dummy = GetDummy())
+    DestroyDummiesFrom(0);
+}
+
+void RagdollImpactTest::DestroyDummiesFrom(size_t first)
+{
+    while (m_Dummies.size() > first)
     {
-        dummy->Destroy();
+        m_World.DestroyActor(m_Dummies.back());
+        m_Dummies.pop_back();
     }
 }
 
-RagdollImpactTest::Dummy* RagdollImpactTest::FindDummy() const
+RagdollImpactTest::Dummy* RagdollImpactTest::FindDummy(size_t index) const
 {
-    return m_World.FindActor<Dummy>(m_Dummy);
+    return index < m_Dummies.size() ? m_World.FindActor<Dummy>(m_Dummies[index]) : nullptr;
 }
 
-Character* RagdollImpactTest::GetDummy() const
+Character* RagdollImpactTest::GetDummy(size_t index) const
 {
-    return FindDummy();
+    return FindDummy(index);
 }
 
-int RagdollImpactTest::GetDummyHealth() const
+int RagdollImpactTest::GetDummyHealth(size_t index) const
 {
-    const Dummy* dummy = FindDummy();
+    const Dummy* dummy = FindDummy(index);
     return dummy ? dummy->GetHealth() : 0;
 }
 
-bool RagdollImpactTest::Initialize(std::shared_ptr<const Model> dummyMesh, const PhysicsAsset& asset, const AnimInstance& motionSource)
+bool RagdollImpactTest::Initialize(std::shared_ptr<const Model> dummyMesh, const PhysicsAsset& asset,
+    const AnimInstance& motionSource, RegisterAnimations registerAnimations, bool patrol)
 {
     if (!dummyMesh)
     {
@@ -271,76 +294,161 @@ bool RagdollImpactTest::Initialize(std::shared_ptr<const Model> dummyMesh, const
     {
         ConfigureDefaultDrives(m_Asset);
     }
-    Dummy* dummy = m_World.SpawnActor<Dummy>(*this);
+    m_RegisterAnimations = std::move(registerAnimations);
+    Dummy* dummy = SpawnDummy(dummyMesh, motionSource);
     if (!dummy)
     {
         return false;
     }
-    m_Dummy = dummy->GetHandle();
+    m_SpawnTransform = dummy->GetActorTransform();
+    return patrol ? SetPatrolEnabled(true) : Reset();
+}
+
+RagdollImpactTest::Dummy* RagdollImpactTest::SpawnDummy(const std::shared_ptr<const Model>& model, const AnimInstance& motionSource)
+{
+    Dummy* dummy = m_World.SpawnActor<Dummy>(*this);
+    if (!dummy)
+    {
+        m_Message = u8"피격 더미를 생성하지 못했습니다.";
+        return nullptr;
+    }
     dummy->GetCharacterMovement().SetTickEnabled(false);
     dummy->GetCapsuleComponent().SetPhysicsEnabled(false);
     PARS::SkeletalMeshComponent& mesh = dummy->GetMesh();
     mesh.SetFootCandidateDebugVisible(true);
     mesh.SetArmDriveStrength(1.0f);
-    if (!mesh.SetSkeletalMesh(dummyMesh))
+    if (!mesh.SetSkeletalMesh(model) || !mesh.SetAnimInstance(std::make_unique<LocomotionAnimInstance>(mesh)))
     {
         m_Message = u8"더미 메시를 초기화하지 못했습니다.";
-        return false;
+        dummy->Destroy();
+        return nullptr;
     }
     AnimInstance& animation = mesh.GetAnimInstance();
-    if (!animation.ShareMotionFramesFrom(motionSource, m_Message))
+    if (!animation.ShareMotionFramesFrom(motionSource, m_Message) || !m_RegisterAnimations(mesh, m_Message))
+    {
+        dummy->Destroy();
+        return nullptr;
+    }
+    if (const Dummy* primary = FindDummy())
+    {
+        mesh.GetFootSupport().SetBufferScale(primary->GetMesh().GetFootSupport().GetBufferScale());
+    }
+    m_Dummies.push_back(dummy->GetHandle());
+    return dummy;
+}
+
+bool RagdollImpactTest::SetPatrolEnabled(bool enabled)
+{
+    Dummy* primary = FindDummy();
+    if (!primary)
     {
         return false;
     }
-    if (!animation.PlayAnimation(0))
+    if (enabled == IsPatrolEnabled())
     {
-        m_Message = u8"더미의 Idle 애니메이션을 등록하지 못했습니다. 파일과 본 구조를 확인하세요.";
+        return true;
+    }
+    if (enabled)
+    {
+        const SkeletalMeshComponent& mesh = primary->GetMesh();
+        while (GetDummyCount() < PatrolDummyCount)
+        {
+            if (!SpawnDummy(mesh.GetSkeletalMesh(), mesh.GetAnimInstance()))
+            {
+                DestroyDummiesFrom(1);
+                return false;
+            }
+        }
+        if (Reset())
+        {
+            return true;
+        }
+        const std::string error = m_Message;
+        DestroyDummiesFrom(1);
+        Reset();
+        m_Message = error;
         return false;
     }
-    if (!mesh.SetPhysicsAsset(m_Asset, m_Message))
-    {
-        return false;
-    }
-    m_World.InitializePendingActors();
-    m_SpawnTransform = dummy->GetActorTransform();
+    DestroyDummiesFrom(1);
     return Reset();
 }
 
 bool RagdollImpactTest::Reset()
 {
-    Dummy* dummy = FindDummy();
-    if (!dummy)
-    {
-        return false;
-    }
     ClearProjectiles();
-    if (!dummy->GetMesh().SetAutomaticRootSupport(false, m_Message))
+    ClearContactCheck();
+    m_World.InitializePendingActors();
+    for (size_t index = 0; index < GetDummyCount(); ++index)
+    {
+        Dummy* dummy = FindDummy(index);
+        if (!dummy || !ResetDummy(*dummy, index))
+        {
+            return false;
+        }
+    }
+    const Dummy* primary = FindDummy();
+    if (!primary)
     {
         return false;
     }
-    dummy->GetMesh().SetAutomaticRagdoll(false);
-    if (!dummy->StopRagdoll(m_Message))
+    m_HipsReference = primary->GetMesh().GetRagdoll().GetPosition();
+    m_MaxHipsDisplacement = 0;
+    m_Message.clear();
+    return true;
+}
+
+bool RagdollImpactTest::ResetDummy(Dummy& dummy, size_t index)
+{
+    SkeletalMeshComponent& mesh = dummy.GetMesh();
+    if (!mesh.SetAutomaticRootSupport(false, m_Message))
     {
         return false;
     }
-    // 회복 중 달라진 회전을 남기지 않고 최초 생성 당시 방향과 크기를 함께 복원한다.
+    mesh.SetAutomaticRagdoll(false);
+    if (!dummy.StopRagdoll(m_Message))
+    {
+        return false;
+    }
+    const bool patrol = IsPatrolEnabled();
+    dummy.GetCharacterMovement().StopMovementImmediately();
+    dummy.GetCharacterMovement().SetTickEnabled(patrol);
+    if (!dummy.GetCapsuleComponent().SetPhysicsEnabled(patrol))
+    {
+        m_Message = u8"더미의 이동 캡슐을 설정하지 못했습니다.";
+        return false;
+    }
+    static_cast<LocomotionAnimInstance&>(mesh.GetAnimInstance()).SetLocomotionEnabled(patrol);
+    const size_t start = index * PatrolOffsets.size() / PatrolDummyCount;
+    const Vector3 origin = patrol ? m_SpawnOrigin + PatrolOffsets[start] : m_SpawnOrigin;
+    dummy.SetTargetAfter(start);
     AffineTransform spawnTransform = m_SpawnTransform;
-    spawnTransform.SetTranslation(m_SpawnOrigin + Vector3(0, dummy->GetCapsuleComponent().GetHalfHeight(), 0));
-    if (!dummy->SetActorTransform(spawnTransform))
+    if (patrol)
+    {
+        const Vector3 heading = PatrolOffsets[(start + 1) % PatrolOffsets.size()] - PatrolOffsets[start];
+        spawnTransform.SetBasis(Matrix3::MakeYRotation(std::atan2(float(heading.GetX()), float(heading.GetZ()))));
+    }
+    spawnTransform.SetTranslation(origin + Vector3(0, dummy.GetCapsuleComponent().GetHalfHeight(), 0));
+    if (!dummy.SetActorTransform(spawnTransform))
     {
         m_Message = u8"더미의 초기 위치와 방향을 복원하지 못했습니다.";
         return false;
     }
-    PARS::SkeletalMeshComponent& mesh = dummy->GetMesh();
-    mesh.GetAnimInstance().PlayAnimation(0);
+    if (!mesh.GetAnimInstance().PlayAnimation(0))
+    {
+        m_Message = u8"더미의 Idle 애니메이션을 재생하지 못했습니다.";
+        return false;
+    }
     if (!mesh.SetPhysicsAsset(m_Asset, m_Message))
     {
         return false;
     }
-    // 캡슐 중심 대신 PA의 실제 최하단을 시작 지점의 바닥 높이에 맞춘다.
-    const float lowest = mesh.GetRagdoll().GetLowestPoint();
-    dummy->SetActorLocation(dummy->GetActorLocation() - Vector3(0, lowest - float(m_SpawnOrigin.GetY()), 0));
-    if (!dummy->SetPhysicsMode(PhysicsAnimationMode::ActiveRagdoll, m_Message) ||
+    if (!patrol)
+    {
+        // 이동 캡슐이 꺼진 정지 더미는 PA의 실제 최하단을 바닥에 맞춘다.
+        const float lowest = mesh.GetRagdoll().GetLowestPoint();
+        dummy.SetActorLocation(dummy.GetActorLocation() - Vector3(0, lowest - float(origin.GetY()), 0));
+    }
+    if (!dummy.SetPhysicsMode(PhysicsAnimationMode::ActiveRagdoll, m_Message) ||
         !mesh.GetRagdoll().SetRootSupported(true, m_Message))
     {
         return false;
@@ -350,15 +458,11 @@ bool RagdollImpactTest::Reset()
         return false;
     }
     mesh.SetAutomaticRagdoll(m_AutomaticSupport);
-    if (m_AutomaticSupport && !dummy->StopRagdoll(m_Message))
+    if (m_AutomaticSupport && !dummy.StopRagdoll(m_Message))
     {
         return false;
     }
-    m_HipsReference = mesh.GetRagdoll().GetPosition();
-    m_MaxHipsDisplacement = 0;
-    dummy->ResetHealth();
-    m_Message.clear();
-    ClearContactCheck();
+    dummy.ResetHealth();
     return true;
 }
 
@@ -521,9 +625,13 @@ bool RagdollImpactTest::LoadDummySupportSettings(const std::string& path)
         }
         const float scale = data.at("bufferDistanceScale").get<float>();
         // 기존 범위 검증을 통과한 값만 적용해 불러오기 실패 시 현재 배율을 유지한다.
-        if (!dummy->GetMesh().GetFootSupport().SetBufferScale(scale))
+        for (size_t index = 0; index < GetDummyCount(); ++index)
         {
-            throw std::runtime_error(u8"B 거리 배율은 1.01~10이어야 합니다.");
+            Character* target = GetDummy(index);
+            if (target && !target->GetMesh().GetFootSupport().SetBufferScale(scale))
+            {
+                throw std::runtime_error(u8"B 거리 배율은 1.01~10이어야 합니다.");
+            }
         }
         m_DummySupportSettingsMessage = u8"저장된 더미 B 배율을 불러왔습니다.";
         return true;
@@ -618,9 +726,13 @@ bool RagdollImpactTest::FireAimed(const Character& player, Vector3 cameraPositio
         closest = sceneHit;
     }
     // 서 있는 더미의 본은 이동 쿼리에서 빠지므로 조준할 때만 실제 충돌 형상을 검사한다.
-    const Character* dummy = GetDummy();
-    if (dummy && !dummy->GetMesh().GetRagdoll().IsSimulating())
+    for (size_t slot = 0; slot < GetDummyCount(); ++slot)
     {
+        const Character* dummy = GetDummy(slot);
+        if (!dummy || dummy->GetMesh().GetRagdoll().IsSimulating())
+        {
+            continue;
+        }
         const Ragdoll& ragdoll = dummy->GetMesh().GetRagdoll();
         for (size_t index = 0; index < ragdoll.GetBodyCount(); ++index)
         {
@@ -752,12 +864,36 @@ std::vector<PxRigidDynamic*> RagdollImpactTest::GetProjectiles() const
     return bodies;
 }
 
+bool RagdollImpactTest::GetAttachmentPose(const PhysicsProjectileAttachment& hit, const PxScene* scene, PxTransform& pose) const
+{
+    for (size_t index = 0; index < GetDummyCount(); ++index)
+    {
+        const Character* dummy = GetDummy(index);
+        if (dummy && hit.targetOwner == dummy)
+        {
+            // 래그돌 전환으로 바디가 교체되어도 화살은 명중한 더미의 같은 본을 따라간다.
+            PxTransform bonePose;
+            if (!dummy->GetMesh().GetRagdoll().GetBodyPose(hit.targetName, bonePose))
+            {
+                return false;
+            }
+            pose = bonePose * hit.localPose;
+            return true;
+        }
+    }
+    if (!hit.target || hit.target->getScene() != scene)
+    {
+        return false;
+    }
+    pose = hit.target->getGlobalPose() * hit.localPose;
+    return true;
+}
+
 std::vector<ImpactProjectileVisual> RagdollImpactTest::GetProjectileVisuals() const
 {
     std::vector<ImpactProjectileVisual> visuals;
     visuals.reserve(m_Shots.size());
     const PhysicsWorld* physics = m_World.GetPhysicsWorld();
-    const Character* dummy = GetDummy();
     for (const Shot& shot : m_Shots)
     {
         ImpactProjectileVisual visual;
@@ -771,7 +907,7 @@ std::vector<ImpactProjectileVisual> RagdollImpactTest::GetProjectileVisuals() co
             float tipOffset = shot.radius;
             if (hit)
             {
-                if (!GetAttachmentPose(*hit, dummy, shot.body->getScene(), visual.pose))
+                if (!GetAttachmentPose(*hit, shot.body->getScene(), visual.pose))
                 {
                     continue;
                 }
@@ -797,11 +933,11 @@ void RagdollImpactTest::Update()
     const PhysicsWorld* physics = m_World.GetPhysicsWorld();
     const uint64_t step = physics->GetStepCount();
     PARS::Character* dummy = GetDummy();
-    m_Shots.erase(std::remove_if(m_Shots.begin(), m_Shots.end(), [physics, step, dummy](const Shot& shot) -> bool
+    m_Shots.erase(std::remove_if(m_Shots.begin(), m_Shots.end(), [this, physics, step](const Shot& shot) -> bool
     {
         const PhysicsProjectileAttachment* hit = shot.type == ImpactProjectileType::Arrow ? physics->GetProjectileAttachment(*shot.body) : nullptr;
         PxTransform pose(PxIdentity);
-        if (hit ? GetAttachmentPose(*hit, dummy, shot.body->getScene(), pose) : step < shot.expiresAtStep)
+        if (hit ? GetAttachmentPose(*hit, shot.body->getScene(), pose) : step < shot.expiresAtStep)
         {
             return false;
         }
@@ -992,29 +1128,39 @@ void RagdollImpactTest::DrawUI(Character* player)
 {
     if (ImGui::BeginChild("DummyImpactSettings"))
     {
-        DrawBodyImpactUI(player);
-        DrawImpactSettingsUI(player);
         Dummy* dummy = FindDummy();
-        if (ImGui::CollapsingHeader(u8"더미 상태 및 초기화"))
+        if (ImGui::CollapsingHeader(u8"더미 상태 및 초기화", ImGuiTreeNodeFlags_DefaultOpen))
         {
+            bool patrol = IsPatrolEnabled();
+            if (ImGui::Checkbox(u8"더미 3명 동시 순찰", &patrol))
+            {
+                SetPatrolEnabled(patrol);
+            }
             if (ImGui::Button(u8"더미 초기화"))
             {
                 Reset();
             }
-            if (dummy)
+            for (size_t index = 0; index < GetDummyCount(); ++index)
             {
-                const SkeletalMeshComponent& mesh = dummy->GetMesh();
-                ImGui::Text(u8"더미 체력  %d / %d  (%s)", dummy->GetHealth(), MaximumDummyHealth,
-                    dummy->GetLifeState() == CharacterLifeState::Dying ? "Dying" : "Alive");
-                if (!dummy->GetLastHitBone().empty())
+                const Dummy* target = FindDummy(index);
+                if (!target)
                 {
-                    ImGui::Text(u8"최근 명중  %s   피해 %d", dummy->GetLastHitBone().c_str(), dummy->GetLastDamage());
+                    continue;
+                }
+                const SkeletalMeshComponent& mesh = target->GetMesh();
+                ImGui::Text(u8"더미 %u   체력 %d / %d  (%s)", static_cast<unsigned>(index + 1), target->GetHealth(),
+                    MaximumDummyHealth, target->GetLifeState() == CharacterLifeState::Dying ? "Dying" : "Alive");
+                if (!target->GetLastHitBone().empty())
+                {
+                    ImGui::Text(u8"최근 명중  %s   피해 %d", target->GetLastHitBone().c_str(), target->GetLastDamage());
                 }
                 ImGui::Text(u8"물리 모드: %s", mesh.IsActiveRagdoll() ? u8"액티브 래그돌" :
                     mesh.IsRagdoll() ? u8"패시브 래그돌" : mesh.IsBlendingToKinematic() ? u8"키네마틱 복귀 보간" : u8"키네마틱");
                 ImGui::Text(u8"추종 애니메이션  %s", FootSoleDebug::GetFollowedAnimationText(mesh).c_str());
             }
         }
+        DrawBodyImpactUI(player);
+        DrawImpactSettingsUI(player);
         if (dummy)
         {
             SkeletalMeshComponent& mesh = dummy->GetMesh();
