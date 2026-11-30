@@ -570,11 +570,6 @@ namespace
             return m_Quality == Quality::Touching;
         }
 
-        bool KeepsElbowAtContact() const
-        {
-            return HasContact() && m_PreviousElbow && m_Score <= 1e-8f;
-        }
-
     private:
         const FallArmSample& m_Arm;
         const ImpactPalmGoal& m_Goal;
@@ -613,7 +608,8 @@ namespace
                 rotations[link] = goal.limitJointRotation(setup.armJoints[link].index, rotations[link]);
             }
             selection.TryPose(previous, rotations);
-            if (selection.KeepsElbowAtContact())
+            // 직전 자세를 보정해 손바닥이 닿으면 그 자세를 이어 쓴다.
+            if (selection.HasContact())
             {
                 return;
             }

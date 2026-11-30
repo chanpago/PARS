@@ -589,6 +589,19 @@ namespace
         }
         const PxTransform leadingPose = pose[setup.handNode];
         arms[0].actualHand = leadingPose;
+        {
+            PARS::WoundArmHistory shiftedHistory = history;
+            PARS::ImpactPalmGoal shiftedGoal = goal;
+            shiftedGoal.history = &shiftedHistory;
+            shiftedGoal.point.x -= .04f;
+            std::vector<PxTransform> shiftedPose = rest;
+            PARS::FallArmSnapshot shiftedResult;
+            const float maxWristTurn = 5.0f * PxPi / 180.0f;
+            Check(PARS::ApplyImpactPalmTarget(shiftedGoal, arms, parents, shiftedPose, shiftedResult) &&
+                shiftedResult.arms[0].canDriveWoundGrip &&
+                PxAbs(history.rotations[2].dot(shiftedHistory.rotations[2])) >= PxCos(.5f * maxWristTurn),
+                "Keep the wrist continuous when the previous arm pose can follow a 4 cm shift along the surface");
+        }
         // 손바닥 표면에서 손등까지 2.5cm인 구를 배치한다.
         setup.handShape.radius = .0125f;
         setup.handShape.inBone.p = setup.palmInHand.p + setup.palmInHand.q.getBasisVector1() * setup.handShape.radius;
