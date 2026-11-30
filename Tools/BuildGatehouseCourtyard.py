@@ -483,7 +483,7 @@ class Courtyard:
 
     def patrol_bridge(self):
         # 서쪽 회랑과 동쪽 전망대를 잇는다. 광장을 향한 쪽은 낮은 턱만 두어 사선을 열어 둔다.
-        z, depth, deck = -2.2, 2.20, 3.20
+        z, depth, deck = -2.2, 1.30, 3.20
         terrace_x, terrace_y = 8.025, 1.20
         steps, tread = 10, 0.40
         west, east = -9.25, terrace_x - steps * tread
@@ -492,11 +492,13 @@ class Courtyard:
         self.box(center, deck - 0.20, z, length, 0.20, depth, "timber", "PatrolBridgeDeck", bottom=True)
         for edge in (front, back):
             self.box(center, deck - 0.48, edge, length, 0.28, 0.18, "timber", "BridgeStringer", bottom=True)
-        self.box(center, deck, front, length, 0.10, 0.16, "trim", "BridgeCurb")
-        self.box(center, deck + 0.64, back, length, 0.12, 0.14, "timber", "BridgeRail", bottom=True)
+        self.box(center, deck, front, length, 0.06, 0.12, "trim", "BridgeCurb")
+        rail_height, rail_thickness = 0.36, 0.08
+        post_height = rail_height - rail_thickness
+        self.box(center, deck + post_height, back, length, rail_thickness, 0.12, "timber", "BridgeRail", bottom=True)
         for i in range(7):
             x = west + 0.12 + (length - 0.24) * i / 6
-            self.box(x, deck, back, 0.16, 0.64, 0.16, "timber", "BridgePost")
+            self.box(x, deck, back, 0.12, post_height, 0.12, "timber", "BridgePost")
         for x in (west + 1.7, east - 0.75):
             self.box(x, 0, z, 1.02, 0.30, depth, "trim", "BridgeFoot")
             self.box(x, 0.30, z, 0.76, deck - 1.06, depth - 0.30, "vault", "BridgePier")
