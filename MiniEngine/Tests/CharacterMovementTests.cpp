@@ -319,6 +319,52 @@ namespace
         std::puts("PASS: independent character collision policy, no depenetration recoil, original wall and ground queries");
     }
 
+    void TestMovingImpactReceiver()
+    {
+        Fixture fixture;
+        PhysicsWorld& physics = *fixture.world.GetPhysicsWorld();
+        TestCharacter& receiver = *fixture.character;
+        const Vector3 start = receiver.GetActorLocation();
+        const float dt = static_cast<float>(PhysicsWorld::FixedDeltaTime);
+        receiver.capsule->SetCharacterCollisionRole(CharacterCollisionRole::RagdollReceiver);
+        TestCharacter* source = fixture.world.SpawnActor<TestCharacter>();
+        source->SetActorLocation(start + Vector3(0, 0, 1));
+        source->capsule->SetCharacterCollisionRole(CharacterCollisionRole::ImpactCapsule);
+        fixture.world.InitializePendingActors();
+
+        PxRigidDynamic* playerBone = physics.CreateDynamicBody(PxTransform(PxVec3(0, 1, 1)),
+            PxBoxGeometry(.3f, .6f, .3f), 10, "Player PA");
+        Check(playerBone != nullptr, "Create a queryable player PA body");
+        playerBone->userData = source;
+        PxShape* shape = nullptr;
+        playerBone->getShapes(&shape, 1);
+        PxFilterData tags = shape->getSimulationFilterData();
+        tags.word3 |= PhysicsWorld::CharacterImpactFilterFlag | PhysicsWorld::CharacterCapsuleOwnerFilterFlag;
+        shape->setSimulationFilterData(tags);
+        receiver.capsule->Move(Vector3(0, 0, .9f), dt);
+        receiver.capsule->Move(Vector3(kZero), dt);
+        Check(float(Length(receiver.GetActorLocation() - start - Vector3(0, 0, .9f))) < .002f,
+            "Receiver movement neither sweeps nor depenetrates against the source movement capsule or PA");
+        playerBone->release();
+
+        receiver.SetActorLocation(start);
+        source->capsule->SetCharacterCollisionRole(CharacterCollisionRole::RagdollReceiver);
+        Check(receiver.capsule->Move(Vector3(0, 0, 2), dt).wall && Near(receiver.GetActorLocation().GetZ(), .38f),
+            "Two receivers without an independent body capsule still block each other's movement");
+        receiver.SetActorLocation(start);
+        source->capsule->SetCharacterCollisionRole(CharacterCollisionRole::MovementCapsule);
+        source->capsule->SetCharacterBlockingEnabled(false);
+        Check(receiver.capsule->Move(Vector3(0, 0, 2), dt).wall && Near(receiver.GetActorLocation().GetZ(), .38f),
+            "Disabling an ordinary mover's own queries does not give it an independent impact capsule");
+        source->capsule->SetCharacterCollisionRole(CharacterCollisionRole::ImpactCapsule);
+        Check(physics.CreateStaticBox(PxTransform(PxVec3(0, 1, 2)), PxVec3(5, 1, .25f), "Patrol wall") != nullptr,
+            "Place an environment wall beyond the player");
+        const CapsuleComponent::MoveResult result = receiver.capsule->Move(Vector3(0, -.1f, 3), dt);
+        Check(result.wall && result.grounded && Near(receiver.GetActorLocation().GetZ(), 1.43f),
+            "A receiver crossing the player still stops at the wall and stays grounded");
+        std::puts("PASS: moving impact receiver, independent player capsule, other patrols, floor and wall");
+    }
+
     void TestHorizontalBlockingDisabled()
     {
         Fixture f;
@@ -433,6 +479,7 @@ void RunCharacterMovementTests()
     TestQueryCapsules();
     TestMovementQueryOwners();
     TestIndependentCharacterCollision();
+    TestMovingImpactReceiver();
     TestHorizontalBlockingDisabled();
     TestPoseBlending();
     TestSkeletonHierarchy();

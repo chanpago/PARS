@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "PrimitiveComponent.h"
+#include "../CharacterCollisionRole.h"
 #include <cmath>
 struct PhysicsQueryCapsule;
 class PhysicsWorld;
@@ -90,8 +91,9 @@ namespace PARS
         }
         bool IsCharacterBlockingEnabled() const
         {
-            return m_CharacterBlockingEnabled;
+            return m_CharacterBlockingEnabled && m_CharacterCollision != CharacterCollisionRole::ImpactCapsule;
         }
+        void SetCharacterCollisionRole(CharacterCollisionRole role);
         Math::BoundingSphere GetLocalBounds() const override
         {
             return Math::BoundingSphere(Math::Vector3(Math::kZero), m_HalfHeight);
@@ -105,5 +107,6 @@ namespace PARS
         bool m_PhysicsEnabled = true;
         bool m_HorizontalBlockingEnabled = true;
         bool m_CharacterBlockingEnabled = true;
+        CharacterCollisionRole m_CharacterCollision = CharacterCollisionRole::MovementCapsule;
     };
 }

@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <PxPhysicsAPI.h>
+#include "CharacterCollisionRole.h"
 #include "PhysicsMaterial.h"
 #include "ImpactImpulseSettings.h"
 #include <atomic>
@@ -18,6 +19,7 @@ public:
     physx::PxVec3 centre;
     float radius;
     float halfHeight;
+    PARS::CharacterCollisionRole characterCollision = PARS::CharacterCollisionRole::MovementCapsule;
 };
 
 // 캐릭터 밀침 쿼리 결과다. 이 포인터는 해당 쿼리의 처리 중에만 사용한다.

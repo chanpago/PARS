@@ -52,8 +52,19 @@ namespace PARS
         if (m_QueryCapsule)
         {
             m_QueryCapsule->owner = &GetOwner();
+            m_QueryCapsule->characterCollision = m_CharacterCollision;
         }
         m_PhysicsWorld = physics;
+#endif
+    }
+    void CapsuleComponent::SetCharacterCollisionRole(CharacterCollisionRole role)
+    {
+        m_CharacterCollision = role;
+#if defined(_M_X64)
+        if (m_QueryCapsule)
+        {
+            m_QueryCapsule->characterCollision = role;
+        }
 #endif
     }
     void CapsuleComponent::EndPlay()

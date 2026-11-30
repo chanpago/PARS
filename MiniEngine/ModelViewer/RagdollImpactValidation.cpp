@@ -1585,6 +1585,54 @@ using namespace physx;
 
 namespace
 {
+    void CheckPatrolBodyContact(RagdollImpactTest& test, Character& player, bool walk, const std::function<void()>& tick,
+        std::ostream& report, const std::function<void(bool, const char*)>& check)
+    {
+        Character& target = *test.GetDummy(1);
+        PlayerController* controller = dynamic_cast<PlayerController*>(player.GetController());
+        std::string error;
+        check(controller && player.StopRagdoll(error) && test.Reset(), "Prepare a walking receiver and the normal player");
+        const Vector3 heading = target.GetActorTransform().GetZ();
+        const float yaw = std::atan2(-float(heading.GetX()), -float(heading.GetZ()));
+        const Vector3 origin = target.GetActorLocation() + heading * 2.0f;
+        check(player.SetActorTransform(AffineTransform(Quaternion(Vector3(kYUnitVector), yaw), origin)), "Face the approaching patrol");
+        player.GetCharacterMovement().StopMovementImmediately();
+        controller->SetControlYaw(yaw);
+        controller->SetInputEnabled(true);
+        controller->SetMoveInput(walk ? 1.0f : 0.0f, 0, false);
+        const Ragdoll& receiver = target.GetMesh().GetRagdoll();
+        float closest = 2.0f;
+        std::string bone;
+        float impulse = 0;
+        bool wasWalking = false;
+        bool reacted = false;
+        for (int frame = 0; frame < 150 && (bone.empty() || !reacted); ++frame)
+        {
+            tick();
+            wasWalking = wasWalking || (!target.IsRagdoll() && target.GetCharacterMovement().GetGroundSpeed() > .8f);
+            Vector3 separation = target.GetActorLocation() - player.GetActorLocation();
+            separation.SetY(0);
+            closest = (std::min)(closest, float(Length(separation)));
+            for (const CharacterImpactSnapshot& hit : player.GetCharacterImpact().GetAppliedImpacts())
+            {
+                if (hit.target == target.GetHandle() && hit.normalImpulse > 0 && bone.empty())
+                {
+                    bone = hit.hitBone;
+                    impulse = hit.normalImpulse;
+                }
+            }
+            reacted = reacted || target.IsRagdoll() || target.GetMesh().IsImpactWarmupActive();
+        }
+        controller->SetMoveInput(0, 0, false);
+        report << "player_walking=" << walk << " closest_m=" << closest << " first_bone=" << bone
+               << " normal_impulse_Ns=" << impulse << " receiver_reacted=" << reacted << std::endl;
+        check(wasWalking && player.GetMesh().GetRagdoll().HasCharacterCapsule() && !receiver.HasCharacterCapsule(),
+            "The walking dummy receives the player's independent capsule");
+        const int body = target.GetMesh().GetPhysicsAsset()->FindBody(bone);
+        check(body >= 0 && receiver.IsCharacterImpactBody(static_cast<size_t>(body)) && reacted,
+            "The first solver contact hits the patrolling dummy's torso and triggers its physical reaction");
+    }
+
     void ValidateDummyPatrol(RagdollImpactTest& test, World& world, Character& player, std::ostream& report,
         const std::function<bool(PhysicsDemo::MapId)>& enterMap, const std::function<void(bool, const char*)>& check)
     {
@@ -1598,6 +1646,8 @@ namespace
         world.SetPhysicsTimeScale(1.0f);
         test.SetContactCheckEnabled(false);
         check(test.IsPatrolEnabled() && test.GetDummyCount() == 3, "Start the scene with three patrol dummies");
+        CheckPatrolBodyContact(test, player, true, tick, report, check);
+        CheckPatrolBodyContact(test, player, false, tick, report, check);
         for (uint32_t map = 0; map < static_cast<uint32_t>(PhysicsDemo::MapId::Count); ++map)
         {
             check(enterMap(static_cast<PhysicsDemo::MapId>(map)) && test.IsPatrolEnabled(), "Keep the patrol when changing maps");

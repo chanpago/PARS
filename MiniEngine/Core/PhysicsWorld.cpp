@@ -1257,7 +1257,7 @@ namespace
             return shape->getFlags().isSet(PxShapeFlag::eTRIGGER_SHAPE) ||
                     (ignoredOwner && actor->userData == ignoredOwner) ||
                     (cameraProbe && (shape->getQueryFilterData().word0 & PhysicsWorld::CharacterQueryFlag) != 0) ||
-                    (ignoreCharacters && (shape->getSimulationFilterData().word3 & PhysicsWorld::CharacterImpactFilterFlag))
+                    (ignoredCharacterFlags != 0 && (shape->getSimulationFilterData().word3 & ignoredCharacterFlags) != 0)
                 ? PxQueryHitType::eNONE
                 : PxQueryHitType::eBLOCK;
         }
@@ -1274,10 +1274,17 @@ namespace
     public:
         const void* ignoredOwner;
         PxVec3 direction{0};
+        uint32_t ignoredCharacterFlags = 0;
         bool verticalOnly = false;
-        bool ignoreCharacters = false;
         bool cameraProbe = false;
     };
+
+    bool BlocksQueryCapsule(const PhysicsQueryCapsule& moving, const PhysicsQueryCapsule& other)
+    {
+        // 피격자는 플레이어의 이동 캡슐에 먼저 막히지 않아야 몸통끼리 실제로 접촉할 수 있다.
+        return &moving != &other && !(moving.characterCollision == PARS::CharacterCollisionRole::RagdollReceiver &&
+            other.characterCollision == PARS::CharacterCollisionRole::ImpactCapsule);
+    }
 
     // 로컬 버퍼 용량보다 충돌 결과가 많은 씬에서도 모든 겹침을 처리한다.
     class CapsulePenetration : public PxOverlapCallback
@@ -1401,7 +1408,16 @@ PhysicsWorld::CapsuleMoveResult PhysicsWorld::MoveQueryCapsule(PhysicsQueryCapsu
     }
     OwnerQueryFilter filter(capsule.owner);
     filter.verticalOnly = !blockHorizontal;
-    filter.ignoreCharacters = !blockCharacters;
+    const bool blockMovementCapsules = blockCharacters && capsule.characterCollision != PARS::CharacterCollisionRole::ImpactCapsule;
+    if (!blockMovementCapsules)
+    {
+        filter.ignoredCharacterFlags = CharacterImpactFilterFlag;
+    }
+    else if (capsule.characterCollision == PARS::CharacterCollisionRole::RagdollReceiver)
+    {
+        // 상대가 래그돌로 바뀌어 PA가 씬 쿼리에 들어와도 전용 몸통 충돌이 계속 담당한다.
+        filter.ignoredCharacterFlags = CharacterCapsuleOwnerFilterFlag;
+    }
     if (!blockHorizontal)
     {
         // 수평 입력은 그대로 적용하고, 새 위치에서 지면/천장과의 수직 충돌만 해결한다.
@@ -1415,7 +1431,7 @@ PhysicsWorld::CapsuleMoveResult PhysicsWorld::MoveQueryCapsule(PhysicsQueryCapsu
             PxQueryFilterData(PxQueryFlag::eSTATIC | PxQueryFlag::eDYNAMIC | PxQueryFlag::ePREFILTER | PxQueryFlag::eNO_BLOCK), &filter);
         for (const std::unique_ptr<PhysicsQueryCapsule>& other : m_QueryCapsules)
         {
-            if (blockHorizontal && blockCharacters && other.get() != &capsule)
+            if (blockHorizontal && blockMovementCapsules && BlocksQueryCapsule(capsule, *other))
             {
                 overlaps.Consider(CapsuleGeometry(*other), CapsulePose(other->centre));
             }
@@ -1457,7 +1473,7 @@ PhysicsWorld::CapsuleMoveResult PhysicsWorld::MoveQueryCapsule(PhysicsQueryCapsu
         // 다른 캐릭터도 프록시 바디를 등록하지 않고 쿼리 형상으로만 처리한다.
         for (const std::unique_ptr<PhysicsQueryCapsule>& other : m_QueryCapsules)
         {
-            if (!blockHorizontal || !blockCharacters || other.get() == &capsule)
+            if (!blockHorizontal || !blockMovementCapsules || !BlocksQueryCapsule(capsule, *other))
             {
                 continue;
             }

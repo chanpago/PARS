@@ -52,8 +52,17 @@ namespace PARS
         const bool enabled = ragdoll.UsesCharacterImpact() && controlled;
         ragdoll.ConfigureCharacterCapsule(enabled, m_Settings.collisionMass, m_Settings.capsuleRadiusScale,
             m_Settings.contactSkin, m_PhysicsError, m_Settings.capsuleHeightScale, m_ImpactImpulseSettings);
-        // 키네마틱 본체가 이동 쿼리의 겹침 해소로 밀리지 않도록 캐릭터 접촉은 몸통 캡슐에 맡긴다.
-        character.GetCapsuleComponent().SetCharacterBlockingEnabled(!ragdoll.HasCharacterCapsule());
+        // 피격자도 상대의 독립 몸통 캡슐과 자기 PA 사이에서 실제 접촉이 일어나도록 한다.
+        CharacterCollisionRole role = CharacterCollisionRole::MovementCapsule;
+        if (ragdoll.HasCharacterCapsule())
+        {
+            role = CharacterCollisionRole::ImpactCapsule;
+        }
+        else if (ragdoll.UsesCharacterImpact())
+        {
+            role = CharacterCollisionRole::RagdollReceiver;
+        }
+        character.GetCapsuleComponent().SetCharacterCollisionRole(role);
     }
 
     void CharacterImpactComponent::BeginFixedStep(float deltaTime)
