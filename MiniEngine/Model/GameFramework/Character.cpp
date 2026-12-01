@@ -92,7 +92,7 @@ namespace PARS
     {
         if (m_LifeState == CharacterLifeState::Dying)
         {
-            constexpr double jointFadeDuration = 5.0;
+            constexpr double jointFadeDuration = 2.5;
             constexpr double pelvisFadeDuration = 0.5;
             constexpr double handReachDuration = 2.0;
             constexpr float finalScale = 0.0f;

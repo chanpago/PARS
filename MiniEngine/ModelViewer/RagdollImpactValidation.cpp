@@ -2133,18 +2133,24 @@ namespace
         const std::function<void(int, float, float)> checkDyingPd = [&](int steps, float jointScale, float pelvisScale) -> void
         {
             tick(steps);
-            report << "dying_pd=" << ragdoll.GetJointPdScale() << " pelvis_rotation=" << ragdoll.GetPelvisRotationSupportScale() << std::endl;
-            check(mesh.IsActiveRagdoll() && ragdoll.AreDrivesEnabled() && ragdoll.IsFinite() &&
+            const bool hasJointPd = jointScale > 0.0f;
+            const PhysicsAnimationMode expectedMode = hasJointPd ? PhysicsAnimationMode::ActiveRagdoll : PhysicsAnimationMode::PassiveRagdoll;
+            report << "dying_pd=" << ragdoll.GetJointPdScale() << " pelvis_rotation=" << ragdoll.GetPelvisRotationSupportScale()
+                << " active=" << mesh.IsActiveRagdoll() << std::endl;
+            check(mesh.GetPhysicsMode() == expectedMode && ragdoll.IsSimulating() && ragdoll.AreDrivesEnabled() == hasJointPd,
+                "The dying dummy stays active until joint PD reaches zero, then stays passive");
+            check(ragdoll.IsFinite() &&
                 std::abs(ragdoll.GetJointPdScale() - jointScale) < 1e-5f &&
                 std::abs(ragdoll.GetPelvisRotationSupportScale() - pelvisScale) < 1e-5f, "The two dying fades follow their own durations");
             check(!mesh.IsFollowingFallingAnimation(), "A dying dummy falls without following a fall clip");
         };
-        const int halfFadeSteps = static_cast<int>(std::lround(2.5f / dt));
+        const int halfFadeSteps = static_cast<int>(std::lround(1.25f / dt));
         const int quarterSecondSteps = static_cast<int>(std::lround(.25f / dt));
-        checkDyingPd(quarterSecondSteps, .95f, .50f);
-        checkDyingPd(quarterSecondSteps, .90f, 0.0f);
+        checkDyingPd(quarterSecondSteps, .90f, .50f);
+        checkDyingPd(quarterSecondSteps, .80f, 0.0f);
         checkDyingPd(halfFadeSteps - 2 * quarterSecondSteps, .50f, 0.0f);
-        checkDyingPd(halfFadeSteps, 0.0f, 0.0f);
+        checkDyingPd(halfFadeSteps - 1, dt / 2.5f, 0.0f);
+        checkDyingPd(1, 0.0f, 0.0f);
         checkDyingPd(60, 0.0f, 0.0f);
 
         check(test.Reset() && test.GetDummyHealth() == 100, "Reset restores full health");

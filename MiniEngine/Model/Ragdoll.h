@@ -174,6 +174,7 @@ namespace PARS
         void SetArticulationVelocities(const std::vector<Math::Vector3>& linear, const std::vector<Math::Vector3>& angular);
         void UpdateArticulationDrives(float deltaTime = 0);
         void SetArticulationTarget(size_t joint, Math::Quaternion rotation, Math::Vector3 angularVelocity);
+        void ConfigurePassiveArticulationArms(bool passive);
         void WakeBodies();
         void ConfigureD6JointDrives();
         void ConfigureRootSupportDrives();
@@ -365,6 +366,7 @@ namespace PARS
         static constexpr float PelvisLinearDampingRatio = 1.0f;
         static constexpr float PelvisAngularFrequency = 16.0f;
         static constexpr float PelvisAngularDampingRatio = 1.0f;
+        static constexpr float DefaultJointSpeedLimit = 20.0f;
 
     private:
         uint64_t m_ContactRevision = 0;

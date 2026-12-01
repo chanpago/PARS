@@ -32,6 +32,68 @@ namespace
         return std::asin(PxClamp(vertical, -1.0f, 1.0f)) * 180.0f / PxPi;
     }
 
+    void TestPassiveWrist(PhysicsWorld& world, Ragdoll& ragdoll)
+    {
+        PxTransform palm(PxIdentity);
+        PxRaycastHit hit;
+        CheckArmDrive(ragdoll.GetBodyPose("RightHand", palm) &&
+            world.Raycast(palm.p + PxVec3(0, 0, .2f), PxVec3(0, 0, -.4f), hit) && ragdoll.FindPhysicsBody(hit.actor) == 4,
+            "Locate the right hand before simulating the wound");
+        PxConstraint* constraint = nullptr;
+        CheckArmDrive(hit.actor->getConstraints(&constraint, 1) == 1, "Read the wrist constraint on the hand");
+        PxU32 type = 0;
+        PxJoint* joint = static_cast<PxJoint*>(constraint->getExternalReference(type));
+        CheckArmDrive(type == PxConstraintExtIDs::eJOINT && joint && joint->is<PxD6Joint>(), "Read the D6 wrist frame");
+        PxD6Joint& d6 = *joint->is<PxD6Joint>();
+        const PxArticulationLink* link = hit.actor->is<PxArticulationLink>();
+        PxArticulationJointReducedCoordinate* inbound = link ? link->getInboundJoint() : nullptr;
+        const PxArticulationAxis::Enum axis = PxArticulationAxis::eTWIST;
+        const PxArticulationAxis::Enum narrowAxis = PxArticulationAxis::eSWING1;
+        const PxArticulationLimit narrowLimit(-0.02f, 0.02f);
+        PxArticulationLimit originalLimit;
+        const float activeSpeedLimit = inbound ? inbound->getMaxJointVelocity(axis) : 0.0f;
+        const std::function<float()> resistance = [&]() -> float
+        {
+            return inbound ? inbound->getFrictionParams(axis).viscousFrictionCoefficient : d6.getDrive(PxD6Drive::eTWIST).damping;
+        };
+
+        if (inbound)
+        {
+            originalLimit = inbound->getLimitParams(narrowAxis);
+            inbound->setLimitParams(narrowAxis, narrowLimit);
+        }
+        else
+        {
+            d6.setDriveVelocity(PxVec3(0), PxVec3(1, 0, 0), false);
+        }
+        ragdoll.SetJointPdScale(0.0f);
+        CheckArmDrive(resistance() == 0.0f, "Zero active PD does not engage passive wrist resistance");
+        ragdoll.SetDrivesEnabled(false);
+        CheckArmDrive(resistance() > 0.0f && d6.getDrive(PxD6Drive::eTWIST).stiffness == 0.0f &&
+            (!inbound || (inbound->getDriveParams(axis).maxForce == 0.0f && inbound->getMaxJointVelocity(axis) < activeSpeedLimit)),
+            "A passive wrist resists relative motion with no pose torque");
+        if (inbound)
+        {
+            const float stepRotation = inbound->getMaxJointVelocity(narrowAxis) * static_cast<float>(PhysicsWorld::FixedDeltaTime);
+            CheckArmDrive(stepRotation > 0.0f && stepRotation <= (narrowLimit.high - narrowLimit.low) * .5f + 1e-6f,
+                "A narrow passive axis cannot cross its angular range in one fixed step");
+            inbound->setLimitParams(narrowAxis, originalLimit);
+        }
+        PxVec3 linearTarget;
+        PxVec3 angularTarget;
+        d6.getDriveVelocity(linearTarget, angularTarget);
+        CheckArmDrive(angularTarget.isZero(), "The passive wrist has no target angular velocity");
+        ragdoll.SetJointPdScale(1.0f);
+        CheckArmDrive(resistance() == 0.0f && (!inbound || inbound->getMaxJointVelocity(axis) == activeSpeedLimit),
+            "Leaving zero PD while disabled restores the wrist settings");
+        ragdoll.SetJointPdScale(0.0f);
+        CheckArmDrive(resistance() > 0.0f, "Reaching zero PD after disabling the drives also engages damping");
+        ragdoll.SetDrivesEnabled(true);
+        CheckArmDrive(resistance() == 0.0f && (!inbound || inbound->getMaxJointVelocity(axis) == activeSpeedLimit),
+            "Reactivating the rig restores its original wrist settings");
+        ragdoll.SetJointPdScale(1.0f);
+    }
+
     void TestWoundGripLimits(PhysicsWorld& world, Ragdoll& ragdoll)
     {
         PxRigidStatic* marker = world.CreateStaticBox(PxTransform(PxVec3(0, -10, 0)), PxVec3(1), "grip test");
@@ -142,6 +204,7 @@ namespace
         CheckArmDrive(ragdoll.SetSimulating(true, Vector3(kZero), error) && ragdoll.UsesArticulation() == articulated &&
             ragdoll.HasWound(), "The first kinematic hit survives the switch to the dynamic rig");
         ragdoll.SetDrivesEnabled(true);
+        TestPassiveWrist(world, ragdoll);
         CheckArmDrive(ragdoll.SetRootSupported(true, error), "Support the torso with both arms held horizontally");
         const std::function<void(unsigned)> advance = [&](unsigned steps) -> void
         {

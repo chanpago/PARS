@@ -82,6 +82,24 @@ namespace PARS
             return drive.enabled && motion != PhysicsJointMotion::Locked && drive.maxTorque > 0 &&
                 (drive.GetStiffness() > 0 || drive.GetDamping() > 0);
         }
+
+        bool IsPassiveArmJoint(const PhysicsConstraint& joint)
+        {
+            const ArmPart part = GetArmPart(LowerBoneName(joint.childBone));
+            // 팔꿈치와 손목에만 적용한다. 손가락과 같은 마디 안의 보조 본은 제외한다.
+            return (part == ArmPart::Forearm || part == ArmPart::Hand) && part != GetArmPart(LowerBoneName(joint.parentBone));
+        }
+
+        float GetPassiveArmViscosity(const PxRigidBody& child, const PxVec3& pivot)
+        {
+            // 평행축 정리로 구한 관절 기준 평균 관성에 감쇠율을 곱해 바디 크기와 질량을 반영한다.
+            constexpr float dampingRate = 400.0f;
+            const PxVec3 inertia = child.getMassSpaceInertiaTensor();
+            const PxVec3 offset = pivot - child.getCMassLocalPose().p;
+            const float inertiaTrace = inertia.x + inertia.y + inertia.z;
+            const float pivotInertia = (inertiaTrace + 2.0f * child.getMass() * offset.magnitudeSquared()) / 3.0f;
+            return pivotInertia * dampingRate;
+        }
     }
 #endif
 
@@ -158,14 +176,18 @@ namespace PARS
         }
         if (m_JointPdScale != scale)
         {
+            const bool passiveChanged = !m_DrivesEnabled && (m_JointPdScale == 0.0f || scale == 0.0f);
             m_JointPdScale = scale;
+            if (!m_Articulation && (m_DrivesEnabled || passiveChanged))
+            {
+                ConfigureD6JointDrives();
+            }
+            else if (m_Articulation && passiveChanged)
+            {
+                ConfigurePassiveArticulationArms(scale == 0.0f);
+            }
             if (m_DrivesEnabled)
             {
-                // 아티큘레이션은 같은 물리 스텝의 목표 갱신에서 관절별 관성과 함께 계수를 적용한다.
-                if (!m_Articulation)
-                {
-                    ConfigureD6JointDrives();
-                }
                 WakeBodies();
             }
         }
@@ -250,6 +272,10 @@ namespace PARS
             // 모터 활성 여부와 관계없이 자기 충돌을 허용한다. 직접 연결된 부모·자식 링크는 PhysX가 제외한다.
             m_Articulation->setArticulationFlag(PxArticulationFlag::eDISABLE_SELF_COLLISION, false);
             m_Articulation->setSolverIterationCounts(32, 8);
+            if (m_JointPdScale == 0.0f)
+            {
+                ConfigurePassiveArticulationArms(!m_DrivesEnabled);
+            }
             UpdateArticulationDrives();
         }
         else
@@ -267,6 +293,38 @@ namespace PARS
         }
     }
 
+    void Ragdoll::ConfigurePassiveArticulationArms(bool passive)
+    {
+#if defined(_M_X64)
+        // 팔꿈치와 손목의 축별 상대 회전 속도(rad/s)를 제한한다.
+        constexpr float passiveSpeedLimit = 4.0f;
+        constexpr float halfRangePerSecond = static_cast<float>(0.5 / PhysicsWorld::FixedDeltaTime);
+        for (size_t i = 0; i < m_ArticulationJoints.size(); ++i)
+        {
+            if (!IsPassiveArmJoint(m_Asset.constraints[i]))
+            {
+                continue;
+            }
+            PxArticulationJointReducedCoordinate& joint = *m_ArticulationJoints[i];
+            const float viscosity = passive ? GetPassiveArmViscosity(joint.getChildArticulationLink(), joint.getChildPose().p) : 0.0f;
+            for (PxArticulationAxis::Enum axis : {PxArticulationAxis::eTWIST, PxArticulationAxis::eSWING1, PxArticulationAxis::eSWING2})
+            {
+                float speedLimit = passive ? passiveSpeedLimit : DefaultJointSpeedLimit;
+                if (passive && joint.getMotion(axis) == PxArticulationMotion::eLIMITED)
+                {
+                    // 좁은 축은 한 스텝에 가동 범위의 절반까지만 움직여 반대쪽 한계로 튀는 것을 줄인다.
+                    const PxArticulationLimit limit = joint.getLimitParams(axis);
+                    speedLimit = std::min(speedLimit, (limit.high - limit.low) * halfRangePerSecond);
+                }
+                joint.setMaxJointVelocity(axis, speedLimit);
+                joint.setFrictionParams(axis, PxJointFrictionParams(0.0f, 0.0f, viscosity));
+            }
+        }
+#else
+        (void)passive;
+#endif
+    }
+
     void Ragdoll::ConfigureD6JointDrives()
     {
 #if defined(_M_X64)
@@ -276,6 +334,14 @@ namespace PARS
             const PhysicsConstraint& data = m_Asset.constraints[i];
             const float strength = GetJointDriveStrength(i);
             const PhysicsJointMotion motions[] = {data.twist, data.swingY, data.swingZ};
+            float passiveViscosity = 0.0f;
+            if (!m_Articulation && !m_DrivesEnabled && m_JointPdScale == 0.0f && IsPassiveArmJoint(data))
+            {
+                const PxRigidBody& child = *m_Bodies[m_Asset.FindBody(data.childBone)];
+                const PxVec3 pivot = m_Joints[i]->getLocalPose(PxJointActorIndex::eACTOR1).p;
+                passiveViscosity = GetPassiveArmViscosity(child, pivot);
+                m_Joints[i]->setDriveVelocity(PxVec3(0), PxVec3(0), false);
+            }
             m_Joints[i]->setAngularDriveConfig(data.useSlerpDrive ? PxD6AngularDriveConfig::eSLERP : PxD6AngularDriveConfig::eSWING_TWIST);
             for (int axis = 0; axis < (data.useSlerpDrive ? 1 : 3); ++axis)
             {
@@ -287,6 +353,11 @@ namespace PARS
                     const float stiffness = drive.GetStiffness() * strength * m_JointPdScale;
                     const float damping = drive.GetDamping() * std::sqrt(strength) * m_JointPdScale;
                     motor = PxD6JointDrive(stiffness, damping, drive.maxTorque * strength * m_JointPdScale, drive.useAcceleration);
+                }
+                else if (passiveViscosity > 0.0f && motions[axis] != PhysicsJointMotion::Locked)
+                {
+                    // D6에서는 강성과 목표 각속도를 0으로 두어 상대 회전에 대한 점성 저항만 만든다.
+                    motor = PxD6JointDrive(0.0f, passiveViscosity, PX_MAX_F32);
                 }
                 m_Joints[i]->setDrive(data.useSlerpDrive ? PxD6Drive::eSLERP : axes[axis], motor);
             }
@@ -590,7 +661,8 @@ namespace PARS
             }
             // D6 경로의 관절 목표도 설정한다. Articulation 경로의 D6는 진단 좌표계용이다.
             m_Joints[i]->setDrivePosition(PxTransform(PxVec3(0), q), changed);
-            m_Joints[i]->setDriveVelocity(PxVec3(0), angular, changed);
+            const PxVec3 d6TargetVelocity = !m_DrivesEnabled && m_JointPdScale == 0.0f ? PxVec3(0) : angular;
+            m_Joints[i]->setDriveVelocity(PxVec3(0), d6TargetVelocity, changed);
         }
         // 다음 고정 스텝에서 목표 각속도를 계산할 수 있도록 이번 목표를 보관한다.
         m_DriveTargets = std::move(targets);

@@ -230,7 +230,7 @@ namespace PARS
                 joint->setJointType(PxArticulationJointType::eSPHERICAL);
                 joint->setName(data.childBone.c_str());
                 // 이 SDK는 새 마찰값을 0으로 설정해도 구형 기본 마찰(0.05)이 남는다.
-                // PA에 없는 정지 마찰을 추가하지 않고, 제동은 명시한 PD 감쇠로 처리한다.
+                // 기본 상태는 PD로 제동하고, 사망 후 팔의 점성 마찰은 패시브 전환 시 설정한다.
 #pragma warning(push)
 #pragma warning(disable : 4996)
                 joint->setFrictionCoefficient(0);
@@ -247,7 +247,7 @@ namespace PARS
                     joint->setMotion(AngularAxes[axis], motion);
                     const bool locked = motions[axis] == PhysicsJointMotion::Locked;
                     joint->setLimitParams(AngularAxes[axis], PxArticulationLimit(locked ? -1e-6f : lower[axis], locked ? 1e-6f : upper[axis]));
-                    joint->setMaxJointVelocity(AngularAxes[axis], 20.0f);
+                    joint->setMaxJointVelocity(AngularAxes[axis], DefaultJointSpeedLimit);
                     joint->setFrictionParams(AngularAxes[axis], PxJointFrictionParams(0, 0, 0));
                     joint->setJointPosition(AngularAxes[axis], position[axis]);
                     joint->setDriveTarget(AngularAxes[axis], position[axis]);

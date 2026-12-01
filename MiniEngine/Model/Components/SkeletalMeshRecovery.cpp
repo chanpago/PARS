@@ -649,12 +649,20 @@ namespace PARS
 
     bool SkeletalMeshComponent::UpdateAutomaticRagdoll(float deltaTime, bool firstHit)
     {
-        const bool dying = IsOwnerDying();
-        if (dying && IsRagdoll())
+        Character* character = dynamic_cast<Character*>(&GetOwner());
+        const bool dying = character && character->GetLifeState() == CharacterLifeState::Dying;
+        if (dying)
         {
-            // 힘이 남아 있는 동안은 관절 모터가 동작하는 물리 모드를 유지한다.
             m_KinematicRecoveryTimer.Reset();
-            return IsActiveRagdoll() || SetPhysicsMode(PhysicsAnimationMode::ActiveRagdoll, Vector3(kZero), m_PhysicsError);
+            // 사망 시 관절 힘이 소진되면 기존 물리 바디의 자세와 속도를 이어받아 패시브로 둔다.
+            if (m_Ragdoll.GetJointPdScale() == 0.0f)
+            {
+                return m_PhysicsMode == PhysicsAnimationMode::PassiveRagdoll || character->StartRagdoll(m_PhysicsError);
+            }
+            if (IsRagdoll())
+            {
+                return IsActiveRagdoll() || SetPhysicsMode(PhysicsAnimationMode::ActiveRagdoll, Vector3(kZero), m_PhysicsError);
+            }
         }
         if (!m_AutomaticRagdoll && !dying)
         {
@@ -668,7 +676,6 @@ namespace PARS
             // 발을 디딜 수 있으면 몸통 캡슐이 실제로 전달한 수평 충격량으로 예열 여부를 결정한다.
             const float deferCapsule = m_ImpactWarmup.couldStepBeforeImpact ? 0.0f : PX_MAX_F32;
             const bool approaching = m_Ragdoll.HasApproachingImpact(m_RecoverySettings.impactVelocity, deferCapsule);
-            Character* character = dynamic_cast<Character*>(&GetOwner());
             const bool movingCapsule = character && character->GetCharacterMovement().IsTickEnabled() &&
                 character->GetCapsuleComponent().HasPhysicsCollision();
             // 이동 캡슐이 없는 대기 더미는 받침이 사라져도 키네마틱인 동안에는 하강 속도가 생기지 않는다.

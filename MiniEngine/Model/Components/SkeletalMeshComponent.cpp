@@ -220,6 +220,11 @@ namespace PARS
                     ResetFallArms();
                 }
             }
+            else if (m_Ragdoll.HasWound() && IsOwnerDying())
+            {
+                // 패시브로 전환된 뒤에도 기존 상처의 회복 시간은 계속 흐른다.
+                m_Ragdoll.UpdateWounds({});
+            }
             responses = m_Ragdoll.GetImpactResponses(impacts);
         }
         // 예열이 시작되면 같은 충격을 키네마틱 자세가 이어받으므로 동적 바디 적용을 그 결정 뒤로 미룬다.
