@@ -79,7 +79,7 @@ namespace
     {
         Fixture f;
         PARS::SpringArmComponent& arm = *f.rig->arm;
-        Check(Near(arm.GetCameraLocation(), Vector3(0, 2, -4.5f)), "Unobstructed arm starts at its full length");
+        Check(Near(arm.GetCameraLocation(), Vector3(0, 2, -6.0f)), "Unobstructed camera starts six meters behind the pivot");
         PARS::SpringArmComponent::Settings settings = arm.GetSettings();
         settings.cameraLagSpeed = settings.armReturnSpeed = 0;
         Check(arm.SetSettings(settings), "Configure immediate follow");
@@ -87,10 +87,11 @@ namespace
         f.rig->SetActorTransform(AffineTransform(Matrix3::MakeYRotation(DirectX::XM_PI), Vector3(2, 3, 4)));
         arm.SetRelativeLocation(Vector3(0, .55f, 0));
         f.world.Tick(0);
-        Check(Near(arm.GetCameraLocation(), Vector3(-2.5f, 3.55f, 4)), "Attached pivot moves with actor without inheriting movement-facing yaw");
+        Check(Near(arm.GetCameraLocation(), Vector3(2.0f - settings.targetArmLength, 3.55f, 4)),
+            "Attached pivot moves with actor without inheriting movement-facing yaw");
         f.rig->move = true;
         f.world.Tick(1.0f / 60);
-        Check(Near(arm.GetCameraLocation(), f.rig->GetActorLocation() + Vector3(-4.5f, .55f, 0)),
+        Check(Near(arm.GetCameraLocation(), f.rig->GetActorLocation() + Vector3(-settings.targetArmLength, .55f, 0)),
             "Post-physics component tick follows this frame's resolved actor position");
         Check(f.physics->GetDynamicBodyCount() == 0, "Spring arm owns no physics proxy bodies");
         const Math::Vector3 camera = arm.GetCameraLocation();
@@ -169,7 +170,8 @@ namespace
         shape->setFlag(PxShapeFlag::eSIMULATION_SHAPE, false);
         shape->setFlag(PxShapeFlag::eTRIGGER_SHAPE, true);
         f.world.Tick(0);
-        Check(!f.rig->arm->IsCollisionFixApplied() && std::abs(f.rig->arm->GetCurrentArmLength() - 4.5f) < .001f,
+        const float targetLength = f.rig->arm->GetSettings().targetArmLength;
+        Check(!f.rig->arm->IsCollisionFixApplied() && std::abs(f.rig->arm->GetCurrentArmLength() - targetLength) < .001f,
             "Ignore the owning capsule, owning ragdoll bodies and triggers");
         f.physics->CreateStaticBox(PxTransform(PxVec3(0, 2, -2)), PxVec3(2, 2, .1f), "Wall");
         f.world.Tick(0);
@@ -181,7 +183,7 @@ namespace
         f.world.Tick(0);
         Check(std::abs(f.rig->arm->GetCurrentArmLength() - 1.68f) < .003f, "The wall behind a movement capsule sets the camera distance");
         const PxVec3 origin(0, 2, 0);
-        const PxVec3 back(0, 0, -4.5f);
+        const PxVec3 back(0, 0, -targetLength);
         Check(std::abs(f.physics->SweepSphereDistance(origin, back, .2f, f.rig) - .5f) < .003f,
             "Gameplay sweeps detect the other movement capsule");
 
@@ -224,14 +226,16 @@ namespace
         wall->release();
         f.world.Tick(1.0f / 60);
         Check(arm.GetCurrentArmLength() > .68f && arm.GetCurrentArmLength() < 2, "Removing obstruction restores distance smoothly");
+        const float targetLength = arm.GetSettings().targetArmLength;
         float previous = arm.GetCurrentArmLength();
         for (int i = 0; i < 120; ++i)
         {
             f.world.Tick(1.0f / 60);
-            Check(arm.GetCurrentArmLength() >= previous && arm.GetCurrentArmLength() <= 4.5001f, "Restoration is monotonic without overshoot");
+            Check(arm.GetCurrentArmLength() >= previous && arm.GetCurrentArmLength() <= targetLength + .0001f,
+                "Restoration is monotonic without overshoot");
             previous = arm.GetCurrentArmLength();
         }
-        Check(std::abs(previous - 4.5f) < .001f, "Restored arm reaches its configured length");
+        Check(std::abs(previous - targetLength) < .001f, "Restored arm reaches its configured length");
         physx::PxRigidStatic* overlap = f.physics->CreateStaticBox(PxTransform(PxVec3(0, 2, 0)), PxVec3(.1f), "Overlapping pivot");
         f.world.Tick(0);
         Check(arm.GetCurrentArmLength() == 0 && Near(arm.GetCameraLocation(), f.rig->GetActorLocation()) &&
@@ -289,11 +293,11 @@ namespace
             "Lagged target cannot drag the camera through a wall behind the current pivot");
         f.rig->SetActorLocation(Vector3(100, 2, 0));
         f.world.Tick(0);
-        Check(Near(arm.GetCameraLocation(), Vector3(100, 2, -4.5f)), "Teleport discards stale lag and obstruction history");
+        Check(Near(arm.GetCameraLocation(), Vector3(100, 2, -settings.targetArmLength)), "Teleport discards stale lag and obstruction history");
         f.rig->SetActorLocation(Vector3(102, 2, 0));
         arm.ResetLagState();
         f.world.Tick(0);
-        Check(Near(arm.GetCameraLocation(), Vector3(102, 2, -4.5f)), "Explicit reset restores the camera when changing viewing modes");
+        Check(Near(arm.GetCameraLocation(), Vector3(102, 2, -settings.targetArmLength)), "Explicit reset restores the camera when changing viewing modes");
         std::puts("PASS: spring arm camera lag, frame-rate stability, grazing collisions and reset");
     }
 }

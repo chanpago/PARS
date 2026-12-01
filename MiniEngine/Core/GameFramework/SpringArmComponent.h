@@ -11,7 +11,7 @@ namespace PARS
         struct Settings
         {
         public:
-            float targetArmLength = 4.5f;
+            float targetArmLength = 6.0f;
             float probeRadius = .2f;
             float collisionPadding = .02f;
             float cameraLagSpeed = 12;
