@@ -85,6 +85,9 @@
     <ClCompile Include="FootSoleDebug.cpp">
       <ExcludedFromBuild Condition="'$(Platform)'!='x64'">true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="FootDebugDisplaySettings.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'!='x64'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="RagdollImpactTest.cpp">
       <ExcludedFromBuild Condition="'$(Platform)'!='x64'">true</ExcludedFromBuild>
     </ClCompile>
@@ -113,6 +116,7 @@
   <ItemGroup>
     <ClInclude Include="PhysicsDemo.h" />
     <ClInclude Include="FootSoleDebug.h" />
+    <ClInclude Include="FootDebugDisplaySettings.h" />
     <ClInclude Include="RagdollImpactTest.h" />
     <ClInclude Include="ImpactProjectile.h" />
     <ClInclude Include="RagdollComparisonRunner.h" />

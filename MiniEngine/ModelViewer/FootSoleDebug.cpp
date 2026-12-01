@@ -1001,13 +1001,13 @@ void FootSoleDebug::DrawContactOverlay(const std::string& text, bool touching, c
 
 void FootSoleDebug::BuildLines(const PARS::SkeletalMeshComponent& mesh, std::vector<PxDebugLine>& lines) const
 {
-    if (!m_Visible)
+    if (!m_Display.visible)
     {
         return;
     }
     const PARS::FootSupportSnapshot& sample = mesh.GetFootSupport().GetSnapshot();
     const PARS::FootstepRecoverySnapshot* recovery = VisibleRecovery(mesh);
-    if (m_ShowRecoveryRegions && recovery)
+    if (m_Display.recoveryRegions && recovery)
     {
         AppendVisibleRecoveryRegions(lines, *recovery, CaptureOutlineLift, ReachOutlineLift, true);
         if (recovery->status != PARS::FootstepRecoveryStatus::Unavailable)
@@ -1038,7 +1038,7 @@ void FootSoleDebug::BuildLines(const PARS::SkeletalMeshComponent& mesh, std::vec
         {
             const size_t next = (i + 1) % foot.corners.size();
             const Vector3 corner = ToMath(foot.corners[i]), projected = ToMath(foot.projections[i]);
-            if (m_ShowRays)
+            if (m_Display.rays)
             {
                 Line(lines, corner, projected, foot.projected[i] ? HitColor : MissColor);
             }
@@ -1054,7 +1054,7 @@ void FootSoleDebug::BuildLines(const PARS::SkeletalMeshComponent& mesh, std::vec
             }
         }
     }
-    if (m_ShowHull)
+    if (m_Display.hull)
     {
         for (size_t i = 0; i < sample.hull.size(); ++i)
         {
@@ -1063,7 +1063,7 @@ void FootSoleDebug::BuildLines(const PARS::SkeletalMeshComponent& mesh, std::vec
             Point(lines, point, HullColor);
         }
     }
-    if (m_ShowBuffer)
+    if (m_Display.buffer)
     {
         const std::vector<physx::PxVec3>& buffer = sample.balance.bufferHull;
         for (size_t i = 0; i < buffer.size(); ++i)
@@ -1075,11 +1075,11 @@ void FootSoleDebug::BuildLines(const PARS::SkeletalMeshComponent& mesh, std::vec
             Point(lines, ToMath(sample.balance.center), BufferColor);
         }
     }
-    if (m_ShowCenterOfMass && hasCurrentCom)
+    if (m_Display.centerOfMass && hasCurrentCom)
     {
         AppendCurrentCom(lines, currentCom, sample, true);
     }
-    if (m_ShowLandingComClamp && hasCurrentCom)
+    if (m_Display.landingComClamp && hasCurrentCom)
     {
         LandingComRegion(lines, mesh, currentCom);
         const PARS::FootstepSnapshot& step = sample.footstep;
@@ -1099,17 +1099,17 @@ void FootSoleDebug::BuildLines(const PARS::SkeletalMeshComponent& mesh, std::vec
             Point(lines, ToMath(landing.clamped), LandingClampedComColor, .03f);
             Line(lines, ToMath(landing.origin), ToMath(landing.raw), LandingRawComColor);
             Line(lines, ToMath(landing.raw), ToMath(landing.clamped), LandingClampedComColor);
-            if (m_ShowFootstep && target.valid)
+            if (m_Display.footstep && target.valid)
             {
                 Line(lines, ToMath(landing.clamped), ToMath(target.raw), RawTargetColor);
             }
         }
     }
-    if (m_ShowLandingFoot)
+    if (m_Display.landingFoot)
     {
         AppendMovingFootLandings(mesh, lines, false);
     }
-    if (m_ShowFootstep)
+    if (m_Display.footstep)
     {
         const PARS::FootstepCollisionSnapshot& prediction = mesh.GetFootstepCollisionSnapshot();
         if (mesh.GetFootSupport().GetFootstepSettings().pathAvoidanceEnabled && prediction.sampleCount > 0 &&
@@ -1199,7 +1199,7 @@ void FootSoleDebug::BuildLines(const PARS::SkeletalMeshComponent& mesh, std::vec
 
 void FootSoleDebug::BuildLandingCandidateLines(const PARS::SkeletalMeshComponent& mesh, std::vector<PxDebugLine>& lines) const
 {
-    if (!m_ShowLandingCandidates)
+    if (!m_Display.landingCandidates)
     {
         return;
     }
@@ -1223,7 +1223,7 @@ void FootSoleDebug::BuildRegionTriangles(const PARS::SkeletalMeshComponent& mesh
     std::vector<PxDebugTriangle>& triangles) const
 {
     const PARS::FootstepRecoverySnapshot* recovery = VisibleRecovery(mesh);
-    if (!m_Visible || !m_ShowRecoveryRegions || !recovery)
+    if (!m_Display.visible || !m_Display.recoveryRegions || !recovery)
     {
         return;
     }
@@ -1754,10 +1754,10 @@ namespace
 
 void FootSoleDebug::DrawLandingCandidateToggle()
 {
-    if (ImGui::Button(m_ShowLandingCandidates ? u8"착지 후보 X 표시 끄기###LandingCandidateToggle" :
+    if (ImGui::Button(m_Display.landingCandidates ? u8"착지 후보 X 표시 끄기###LandingCandidateToggle" :
         u8"착지 후보 X 표시 켜기###LandingCandidateToggle"))
     {
-        m_ShowLandingCandidates = !m_ShowLandingCandidates;
+        m_Display.landingCandidates = !m_Display.landingCandidates;
     }
 }
 
@@ -1822,14 +1822,14 @@ void FootSoleDebug::DrawUI(PARS::SkeletalMeshComponent& mesh, const std::functio
     }
     if (ImGui::TreeNodeEx(u8"3D 표시와 범례", ImGuiTreeNodeFlags_SpanAvailWidth))
     {
-        ImGui::Checkbox(u8"레이 표시", &m_ShowRays);
-        ImGui::Checkbox(u8"지지 영역 A 표시 (Convex Hull)", &m_ShowHull);
-        ImGui::Checkbox(u8"완충 영역 B 표시 (흰색 점선)", &m_ShowBuffer);
-        ImGui::Checkbox(u8"질량중심 / 수직 투영 표시", &m_ShowCenterOfMass);
-        ImGui::Checkbox(u8"시작·착지 COM 제한 구간 표시", &m_ShowLandingComClamp);
-        ImGui::Checkbox(u8"발딛기 판단·목표 3D 표시", &m_ShowFootstep);
-        ImGui::Checkbox(u8"회복·일반·교차 영역 색칠", &m_ShowRecoveryRegions);
-        ImGui::Checkbox(u8"발별 착지 윤곽 표시", &m_ShowLandingFoot);
+        ImGui::Checkbox(u8"레이 표시", &m_Display.rays);
+        ImGui::Checkbox(u8"지지 영역 A 표시 (Convex Hull)", &m_Display.hull);
+        ImGui::Checkbox(u8"완충 영역 B 표시 (흰색 점선)", &m_Display.buffer);
+        ImGui::Checkbox(u8"질량중심 / 수직 투영 표시", &m_Display.centerOfMass);
+        ImGui::Checkbox(u8"시작·착지 COM 제한 구간 표시", &m_Display.landingComClamp);
+        ImGui::Checkbox(u8"발딛기 판단·목표 3D 표시", &m_Display.footstep);
+        ImGui::Checkbox(u8"회복·일반·교차 영역 색칠", &m_Display.recoveryRegions);
+        ImGui::Checkbox(u8"발별 착지 윤곽 표시", &m_Display.landingFoot);
 
         if (ImGui::TreeNodeEx(u8"색상과 기호", ImGuiTreeNodeFlags_SpanAvailWidth))
         {
@@ -1838,7 +1838,7 @@ void FootSoleDebug::DrawUI(PARS::SkeletalMeshComponent& mesh, const std::functio
             {
                 ImGui::TextWrapped(u8"노랑: COM과 수직선 / 투영 원: 초록=A 안, 굵은 빨강=A 밖, 굵은 검정=판정 불가");
             }
-            if (m_ShowLandingComClamp)
+            if (m_Display.landingComClamp)
             {
                 ImGui::TextWrapped(u8"빨강 빗금: 지지발 사각형을 향하는 금지 부채꼴 · 초록 경계: 허용 · 주황: 경계 선택 유지 · 파랑 화살표: 캐릭터 앞 방향");
                 ImGui::TextWrapped(u8"청록색 시작 예측과 금지 구간은 같은 물리 스텝의 COM·지지발을 사용합니다. 이동할 발이 선택되면 반대 지지발의 구간을 표시하고, 선택 전에는 양발을 미리 보여줍니다.");
@@ -1847,7 +1847,7 @@ void FootSoleDebug::DrawUI(PARS::SkeletalMeshComponent& mesh, const std::functio
                     ImGui::TextWrapped(u8"COM 제한 기능 OFF: 회색으로 설정 구간을 미리 보여줍니다.");
                 }
             }
-            if (m_ShowRecoveryRegions && support.GetFootstepSettings().recovery.enabled)
+            if (m_Display.recoveryRegions && support.GetFootstepSettings().recovery.enabled)
             {
                 const PARS::FootstepRecoverySnapshot* decision = VisibleRecovery(mesh);
                 if (decision)

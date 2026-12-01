@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "FootDebugDisplaySettings.h"
 #include "PhysicsWorld.h"
 #include <cstdint>
 #include <functional>
@@ -32,22 +33,21 @@ public:
     std::string GetLegPredictionText(const PARS::SkeletalMeshComponent& mesh) const;
     void SetVisible(bool visible)
     {
-        m_Visible = visible;
+        m_Display.visible = visible;
     }
     bool IsVisible() const
     {
-        return m_Visible;
+        return m_Display.visible;
+    }
+    void SetDisplaySettings(const FootSoleDisplaySettings& settings)
+    {
+        m_Display = settings;
+    }
+    const FootSoleDisplaySettings& GetDisplaySettings() const
+    {
+        return m_Display;
     }
 
 private:
-    bool m_Visible = true;
-    bool m_ShowRays = true;
-    bool m_ShowHull = true;
-    bool m_ShowCenterOfMass = true;
-    bool m_ShowBuffer = true;
-    bool m_ShowFootstep = true;
-    bool m_ShowLandingComClamp = true;
-    bool m_ShowLandingFoot = true;
-    bool m_ShowLandingCandidates = false;
-    bool m_ShowRecoveryRegions = true;
+    FootSoleDisplaySettings m_Display;
 };

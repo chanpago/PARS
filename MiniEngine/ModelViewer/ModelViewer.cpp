@@ -370,6 +370,8 @@ private:
     bool EnterMap(PhysicsDemo::MapId map);
     void DrawMapSelection();
     bool ResetMapCharacter(bool resetAnimation = false);
+    void LoadFootDebugDisplaySettings(const std::wstring& path);
+    void SaveFootDebugDisplaySettings();
 #endif
 
 public:
@@ -386,6 +388,9 @@ public:
 
 private:
     void SetPlayerFootDebugVisible(bool visible);
+#if defined(_M_X64)
+    FootDebugDisplaySettings GetFootDebugDisplaySettings() const;
+#endif
     bool HasSettingsPanel() const;
     PARS::PlayerController* GetPlayerController() const
     {
@@ -421,6 +426,8 @@ private:
     unique_ptr<RagdollImpactTest> m_ImpactTest;
     unique_ptr<RagdollComparisonRunner> m_Comparison;
     std::string m_MapError;
+    std::wstring m_FootDebugSettingsPath;
+    std::string m_FootDebugSettingsMessage;
 #endif
     D3D12_VIEWPORT m_MainViewport{};
     D3D12_RECT m_MainScissor{};
@@ -443,6 +450,7 @@ private:
     bool m_RagdollTestDone = false;
     bool m_SponzaStarted = false;
 #if defined(_M_X64)
+    FootDebugDisplaySettings m_FootDebugSettings;
     bool m_ContactOverlayVisible = false;
     bool m_ShowLandingPlanOnly = false;
     bool m_WasComparing = false;
@@ -1248,8 +1256,10 @@ void ModelViewer::LoadAnimationPreview(bool forceRebuild)
                 m_DefaultPAPath.substr(0, impactDirectory + 1) + "DummySupport.settings.json");
         }
     }
-#endif
+    LoadFootDebugDisplaySettings(root + L"FootDebug.settings.json");
+#else
     SetPlayerFootDebugVisible(m_PlayerFootDebugVisible);
+#endif
     GraphicsContext& context = GraphicsContext::Begin(L"Initialize Character Pose");
     // 현재 포즈의 스키닝 행렬 등 렌더 데이터를 준비하고, GPU 명령 완료를 기다린다.
     Renderer::UpdateWorldRenderData(m_World, context);
@@ -1300,6 +1310,52 @@ void ModelViewer::SetPlayerFootDebugVisible(bool visible)
         player->GetMesh().SetFootCandidateDebugVisible(visible);
     }
 }
+
+#if defined(_M_X64)
+void ModelViewer::LoadFootDebugDisplaySettings(const std::wstring& path)
+{
+    m_FootDebugSettingsPath = path;
+    m_FootDebugSettings.Load(path, m_FootDebugSettingsMessage);
+    m_PlayerFootSoles.SetDisplaySettings(m_FootDebugSettings.player);
+    m_DummyFootSoles.SetDisplaySettings(m_FootDebugSettings.dummy);
+    SetPlayerFootDebugVisible(m_FootDebugSettings.player.visible);
+    m_ContactOverlayVisible = m_FootDebugSettings.contactOverlay;
+    if (PhysicsWorld* physics = m_World.GetPhysicsWorld())
+    {
+        physics->SetCapsuleDebugVisible(m_FootDebugSettings.movementCapsule);
+    }
+    if (m_ImpactTest)
+    {
+        m_ImpactTest->SetBodyImpactCapsuleVisible(m_FootDebugSettings.bodyImpactCapsule);
+        m_ImpactTest->SetFootCandidateDebugVisible(m_FootDebugSettings.dummyFootState);
+    }
+}
+
+FootDebugDisplaySettings ModelViewer::GetFootDebugDisplaySettings() const
+{
+    // 미리보기에 물리 월드나 더미가 없어도 해당 표시 선택은 보존한다.
+    FootDebugDisplaySettings settings = m_FootDebugSettings;
+    settings.player = m_PlayerFootSoles.GetDisplaySettings();
+    settings.dummy = m_DummyFootSoles.GetDisplaySettings();
+    settings.contactOverlay = m_ContactOverlayVisible;
+    if (const PhysicsWorld* physics = m_World.GetPhysicsWorld())
+    {
+        settings.movementCapsule = physics->IsCapsuleDebugVisible();
+    }
+    if (m_ImpactTest)
+    {
+        settings.bodyImpactCapsule = m_ImpactTest->IsBodyImpactCapsuleVisible();
+        settings.dummyFootState = m_ImpactTest->IsFootCandidateDebugVisible();
+    }
+    return settings;
+}
+
+void ModelViewer::SaveFootDebugDisplaySettings()
+{
+    m_FootDebugSettings = GetFootDebugDisplaySettings();
+    m_FootDebugSettings.Save(m_FootDebugSettingsPath, m_FootDebugSettingsMessage);
+}
+#endif
 
 void ModelViewer::SelectPreview(uint32_t index)
 {
@@ -2183,6 +2239,17 @@ void ModelViewer::DrawCharacterAnimationTab()
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
+            ImGui::BeginDisabled(m_FootDebugSettingsPath.empty());
+            if (ImGui::Button(u8"표시 설정 저장"))
+            {
+                SaveFootDebugDisplaySettings();
+            }
+            ImGui::EndDisabled();
+            ImGui::SetItemTooltip(u8"플레이어와 더미의 표시를 바꾸면 자동 저장되며 다음 실행에도 적용됩니다.");
+            if (!m_FootDebugSettingsMessage.empty())
+            {
+                ImGui::TextWrapped("%s", m_FootDebugSettingsMessage.c_str());
+            }
         }
         if (m_Comparison && ImGui::CollapsingHeader(u8"시뮬레이션 비교"))
         {
@@ -2299,6 +2366,9 @@ void ModelViewer::DrawSettingsPanel()
     ImGui::PopStyleVar(4);
     if (visible)
     {
+#if defined(_M_X64)
+        const FootDebugDisplaySettings previousFootDisplay = GetFootDebugDisplaySettings();
+#endif
         const float dividerWidth = (std::min)(7.0f, panelWidth * .25f);
         ImGui::InvisibleButton("##SceneDivider", ImVec2(dividerWidth, m_SceneSize.y));
         const bool dragging = ImGui::IsItemActive();
@@ -2384,6 +2454,13 @@ void ModelViewer::DrawSettingsPanel()
             }
         }
         ImGui::EndChild();
+#if defined(_M_X64)
+        // 물리 탭과 더미 충격 테스트 탭에서 바꾼 공용 표시 항목도 함께 저장한다.
+        if (!m_FootDebugSettingsPath.empty() && !(previousFootDisplay == GetFootDebugDisplaySettings()))
+        {
+            SaveFootDebugDisplaySettings();
+        }
+#endif
     }
     ImGui::End();
 }
