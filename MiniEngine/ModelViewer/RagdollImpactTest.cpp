@@ -2,6 +2,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/World.h"
 #include "LocomotionAnimInstance.h"
+#include "PhysicsDemo.h"
 #include "imgui.h"
 #pragma warning(push)
 #pragma warning(disable : 4100)
@@ -377,7 +378,7 @@ RagdollImpactTest::Dummy* RagdollImpactTest::SpawnDummy(const std::shared_ptr<co
 
 bool RagdollImpactTest::SetPatrolEnabled(bool enabled)
 {
-    if (enabled && GetDummyCount() < GroundPatrolDummyCount && !PreparePatrolGroup())
+    if (enabled && !m_UsesPatrolRoutes && !PreparePatrolGroup())
     {
         return false;
     }
@@ -385,16 +386,24 @@ bool RagdollImpactTest::SetPatrolEnabled(bool enabled)
     return true;
 }
 
-bool RagdollImpactTest::ConfigureMap(Vector3 spawnOrigin, const PxBounds3& patrolBridge)
+bool RagdollImpactTest::ConfigureMap(const PhysicsDemo& map)
 {
-    m_SpawnOrigin = spawnOrigin;
-    m_PatrolBridge = patrolBridge;
+    const size_t groundCount = map.GetGroundPatrolDummyCount();
+    if (groundCount != m_GroundPatrolDummyCount)
+    {
+        // 두 맵에 공통인 지상 더미만 재사용해 다리 더미가 지상 슬롯에 남지 않게 한다.
+        ClearProjectiles();
+        DestroyDummiesFrom((std::min)(m_GroundPatrolDummyCount, groundCount));
+    }
+    m_GroundPatrolDummyCount = groundCount;
+    m_SpawnOrigin = map.GetDummySpawnOrigin();
+    m_PatrolBridge = map.GetPatrolBridgeBounds();
     m_PatrolEnabled = false;
     if (m_Dummies.empty())
     {
         return true;
     }
-    return GetDummyCount() >= GroundPatrolDummyCount ? PreparePatrolGroup() : Reset();
+    return m_UsesPatrolRoutes ? PreparePatrolGroup() : Reset();
 }
 
 bool RagdollImpactTest::PreparePatrolGroup()
@@ -404,7 +413,7 @@ bool RagdollImpactTest::PreparePatrolGroup()
     {
         return false;
     }
-    const size_t desiredCount = GroundPatrolDummyCount + (m_PatrolBridge.isEmpty() ? 0 : 1);
+    const size_t desiredCount = m_GroundPatrolDummyCount + (m_PatrolBridge.isEmpty() ? 0 : 1);
     if (GetDummyCount() > desiredCount)
     {
         ClearProjectiles();
@@ -420,11 +429,14 @@ bool RagdollImpactTest::PreparePatrolGroup()
             return false;
         }
     }
+    const bool previouslyUsedPatrolRoutes = m_UsesPatrolRoutes;
+    m_UsesPatrolRoutes = true;
     if (Reset())
     {
         return true;
     }
-    if (GetDummyCount() > previousCount)
+    m_UsesPatrolRoutes = previouslyUsedPatrolRoutes;
+    if (GetDummyCount() > previousCount || !previouslyUsedPatrolRoutes)
     {
         const std::string error = m_Message;
         DestroyDummiesFrom(previousCount);
@@ -471,19 +483,18 @@ bool RagdollImpactTest::ResetDummy(Dummy& dummy, size_t index)
         return false;
     }
     // 순찰조는 대기 중에도 이동 캡슐과 속도 기반 애니메이션을 유지한다.
-    const bool inPatrolGroup = GetDummyCount() >= GroundPatrolDummyCount;
     dummy.GetCharacterMovement().StopMovementImmediately();
-    dummy.GetCharacterMovement().SetTickEnabled(inPatrolGroup);
-    if (!dummy.GetCapsuleComponent().SetPhysicsEnabled(inPatrolGroup))
+    dummy.GetCharacterMovement().SetTickEnabled(m_UsesPatrolRoutes);
+    if (!dummy.GetCapsuleComponent().SetPhysicsEnabled(m_UsesPatrolRoutes))
     {
         m_Message = u8"더미의 이동 캡슐을 설정하지 못했습니다.";
         return false;
     }
-    static_cast<LocomotionAnimInstance&>(mesh.GetAnimInstance()).SetLocomotionEnabled(inPatrolGroup);
+    static_cast<LocomotionAnimInstance&>(mesh.GetAnimInstance()).SetLocomotionEnabled(m_UsesPatrolRoutes);
     Vector3 origin = m_SpawnOrigin;
     std::vector<Vector3> waypoints;
     size_t firstTarget = 0;
-    if (index == GroundPatrolDummyCount)
+    if (index == m_GroundPatrolDummyCount)
     {
         // 발판 충돌체 중앙에서 시작하고 양 끝의 1/8을 남겨 턴 도중에도 발이 다리에 머물게 한다.
         const PxVec3 center = m_PatrolBridge.getCenter();
@@ -491,18 +502,18 @@ bool RagdollImpactTest::ResetDummy(Dummy& dummy, size_t index)
         const Vector3 along(m_PatrolBridge.getExtents().x * .75f, 0, 0);
         waypoints = {origin + along, origin - along};
     }
-    else if (inPatrolGroup)
+    else if (m_UsesPatrolRoutes)
     {
         for (const Vector3& offset : GroundPatrolOffsets)
         {
             waypoints.push_back(m_SpawnOrigin + offset);
         }
-        const size_t start = index * waypoints.size() / GroundPatrolDummyCount;
+        const size_t start = index * waypoints.size() / m_GroundPatrolDummyCount;
         origin = waypoints[start];
         firstTarget = (start + 1) % waypoints.size();
     }
     AffineTransform spawnTransform = m_SpawnTransform;
-    if (inPatrolGroup)
+    if (m_UsesPatrolRoutes)
     {
         const Vector3 heading = waypoints[firstTarget] - origin;
         spawnTransform.SetBasis(Matrix3::MakeYRotation(std::atan2(float(heading.GetX()), float(heading.GetZ()))));
@@ -523,7 +534,7 @@ bool RagdollImpactTest::ResetDummy(Dummy& dummy, size_t index)
     {
         return false;
     }
-    if (!inPatrolGroup)
+    if (!m_UsesPatrolRoutes)
     {
         // 이동 캡슐이 꺼진 정지 더미는 PA의 실제 최하단을 바닥에 맞춘다.
         const float lowest = mesh.GetRagdoll().GetLowestPoint();
@@ -1263,7 +1274,7 @@ void RagdollImpactTest::DrawUI(Character* player)
                 }
                 const SkeletalMeshComponent& mesh = target->GetMesh();
                 ImGui::Text(u8"더미 %u%s   체력 %d / %d  (%s)", static_cast<unsigned>(index + 1),
-                    index == GroundPatrolDummyCount ? u8" (다리)" : "", target->GetHealth(),
+                    index == m_GroundPatrolDummyCount ? u8" (다리)" : "", target->GetHealth(),
                     MaximumDummyHealth, target->GetLifeState() == CharacterLifeState::Dying ? "Dying" : "Alive");
                 if (!target->GetLastHitBone().empty())
                 {

@@ -89,6 +89,7 @@ public:
     }
     Math::AffineTransform GetPlayerSpawn(const Math::AffineTransform& current, float halfHeight) const;
     Math::Vector3 GetDummySpawnOrigin() const;
+    size_t GetGroundPatrolDummyCount() const;
     physx::PxBounds3 GetPatrolBridgeBounds() const;
 
 private:

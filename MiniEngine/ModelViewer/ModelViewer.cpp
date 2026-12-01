@@ -827,7 +827,10 @@ bool ModelViewer::EnterMap(PhysicsDemo::MapId map)
         m_WasComparing = false;
         if (m_ImpactTest)
         {
-            if (!m_ImpactTest->ConfigureMap(m_PhysicsDemo->GetDummySpawnOrigin(), m_PhysicsDemo->GetPatrolBridgeBounds()))
+            const bool dummiesReady = m_ImpactTest->ConfigureMap(*m_PhysicsDemo);
+            // 이전 프레임의 GPU 사용이 끝났으므로 떠난 더미의 충돌체도 첫 물리 스텝 전에 회수한다.
+            m_World.CollectGarbage();
+            if (!dummiesReady)
             {
                 m_MapError = m_ImpactTest->GetStatusMessage();
                 return false;
@@ -1232,7 +1235,7 @@ void ModelViewer::LoadAnimationPreview(bool forceRebuild)
         CommandLineArgs::GetInteger(L"dummypatrol", patrol);
         // 단일 정지 표적을 쓰는 자동 검증 외에는 맵의 순찰조를 준비하고, 순찰 입력은 따로 켠다.
         const bool preparePatrolGroup = !IsAutomatedViewerRun() || patrol != 0;
-        if (!m_ImpactTest->ConfigureMap(m_PhysicsDemo->GetDummySpawnOrigin(), m_PhysicsDemo->GetPatrolBridgeBounds()) ||
+        if (!m_ImpactTest->ConfigureMap(*m_PhysicsDemo) ||
             !m_ImpactTest->Initialize(dummyMesh, *mesh.GetPhysicsAsset(), motionSource, std::move(registerDummyAnimations), preparePatrolGroup) ||
             !m_ImpactTest->SetPatrolEnabled(patrol != 0))
         {

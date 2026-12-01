@@ -320,7 +320,7 @@ bool PhysicsDemo::PrepareGatehouse(const std::wstring& path)
             bridge = bounds.back();
         }
     }
-    if (bounds.empty())
+    if (bridge.isEmpty())
     {
         return false;
     }
@@ -474,6 +474,11 @@ Math::Vector3 PhysicsDemo::GetDummySpawnOrigin() const
     }
     // 절벽 앞쪽 경계(Z=-6)에서 30cm 안쪽에 더미를 배치한다.
     return Math::Vector3(3.5f, 0, m_Map == MapId::Cliff ? -5.7f : -2.5f);
+}
+
+size_t PhysicsDemo::GetGroundPatrolDummyCount() const
+{
+    return m_Map == MapId::Flat || m_Map == MapId::Stairs ? 3 : 1;
 }
 
 PxBounds3 PhysicsDemo::GetPatrolBridgeBounds() const
