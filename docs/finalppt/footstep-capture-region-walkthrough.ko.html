@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>초록 발딛기 영역은 왜 둥글까? · PARS</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --ink: #172d29;
+            --muted: #49605a;
+            --rule: #ccd8ce;
+            --ground: #f4f7ef;
+            --grid: #dce5d8;
+            --green: #216749;
+            --green-fill: #c8e6c8;
+            --amber: #9d4b0a;
+            --blue: #225b82;
+            --red: #973c29;
+            --paper: #fffefa;
+            font-family: "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+            color: var(--ink);
+            background: var(--paper);
+            font-synthesis: none;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; line-height: 1.62; word-break: keep-all; overflow-wrap: anywhere; }
+        main { width: min(1060px, calc(100% - clamp(32px, 8vw, 88px))); margin: 0 auto; padding: clamp(30px, 6vw, 70px) 0 42px; }
+        h1, h2, h3, p, figure, fieldset { margin: 0; }
+        h1, h2, h3 { line-height: 1.3; letter-spacing: -.045em; text-wrap: balance; }
+        h1 { font-size: clamp(2rem, 4.7vw, 3.35rem); }
+        h2 { font-size: clamp(1.36rem, 2.5vw, 1.9rem); }
+        h3 { font-size: 1.14rem; }
+        header p { margin-top: .8rem; font-size: clamp(1rem, 1.6vw, 1.16rem); color: var(--muted); }
+        section { margin-top: clamp(30px, 5.1vw, 56px); padding-top: clamp(21px, 3.3vw, 34px); border-top: 1px solid var(--rule); }
+        .intro { color: var(--muted); margin: .55rem 0 1.2rem; max-width: 57rem; }
+        .cp-sequence { margin: 0 0 1.2rem; padding-left: 1.6rem; }
+        .cp-sequence li + li { margin-top: .25rem; }
+        .experiment { display: grid; grid-template-columns: minmax(0, 1fr) minmax(218px, .46fr); align-items: center; gap: clamp(20px, 4vw, 44px); }
+        .ground { min-width: 0; background: var(--ground); border-radius: 12px; }
+        .ground-head { display: flex; flex-wrap: wrap; gap: .2rem .75rem; align-items: baseline; justify-content: space-between; padding: 12px 15px 0; color: var(--muted); font-size: .8rem; }
+        .ground svg { display: block; width: 100%; overflow: hidden; }
+        .ground svg text { font-family: inherit; font-size: 13px; font-weight: 550; }
+        .ground svg .tick { fill: var(--muted); font-size: 11px; font-weight: 450; }
+        .ground svg .foot-number { font: 650 13px/1 sans-serif; }
+        .controls { min-width: 0; }
+        fieldset { padding: 0; border: 0; min-width: 0; }
+        legend { padding: 0; margin-bottom: .45rem; font-size: .93rem; font-weight: 650; }
+        .choices { display: flex; flex-wrap: wrap; gap: 6px; }
+        .choices label { position: relative; cursor: pointer; }
+        .choices input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+        .choices span {
+            display: flex; align-items: center; justify-content: center; min-height: 40px;
+            padding: 6px 12px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper);
+            font-size: .92rem; font-weight: 550; font-variant-numeric: tabular-nums;
+        }
+        .choices input:checked + span { color: white; background: var(--ink); border-color: var(--ink); }
+        .choices input:focus-visible + span, a:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+        .choices label:hover span { border-color: var(--ink); }
+        .result { margin-top: 1.1rem; }
+        .result strong { display: block; font-size: clamp(1.17rem, 2vw, 1.5rem); line-height: 1.35; letter-spacing: -.035em; }
+        .result p { margin-top: .3rem; color: var(--muted); font-size: .94rem; }
+        .playback { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; margin-top: .8rem; }
+        .playback button, .region-demo button { min-height: 38px; border: 1px solid currentColor; border-radius: 6px; background: var(--paper); color: var(--blue); padding: 5px 10px; font: inherit; font-size: .85rem; font-weight: 600; line-height: 1.4; cursor: pointer; }
+        .playback button:focus-visible, .region-demo button:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+        .playback button:disabled { opacity: .5; cursor: default; }
+        .playback output { font-size: .84rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+        #time-title { color: var(--amber); }
+        .legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; padding: 0 15px 12px; font-size: .79rem; color: var(--muted); }
+        .legend > span { display: inline-flex; align-items: center; gap: .35rem; }
+        .symbol { display: inline-grid; place-items: center; width: 17px; height: 17px; font: 650 11px/1 sans-serif; }
+        .symbol.cp { width: 9px; height: 9px; background: var(--amber); transform: rotate(45deg); margin-inline: 3px; }
+        .symbol.cp.moving { background: transparent; border: 1.5px solid var(--amber); }
+        .legend > [hidden] { display: none; }
+        .symbol.first { border-radius: 50%; background: var(--ink); color: white; }
+        .symbol.second { border-radius: 50%; border: 1.5px solid var(--blue); color: var(--blue); background: var(--paper); }
+        .symbol.region { height: 12px; border-radius: 4px; background: var(--green-fill); border: 1px solid var(--green); }
+        .region-demo { border-top: 1px solid var(--rule); padding: 12px 15px 15px; }
+        .region-demo button { color: var(--green); }
+        .region-demo p { margin-bottom: .6rem; font-size: .89rem; }
+        .distances { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-variant-numeric: tabular-nums; }
+        .distances span { white-space: nowrap; }
+        @media (prefers-reduced-motion: no-preference) {
+            .trial-appears { animation: stamp-trial 120ms var(--delay) both; }
+            @keyframes stamp-trial { from { opacity: 0; } to { opacity: 1; } }
+        }
+        .compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+        .compare figure { padding-top: 14px; }
+        .compare figcaption { padding: 0 16px; }
+        .compare figcaption p { margin-top: .25rem; font-size: .87rem; color: var(--muted); }
+        .project { margin: 1.15rem 0 0; padding-left: 1rem; border-left: 3px solid var(--green); }
+        .project p + p { margin-top: .4rem; }
+        .source { margin-top: .8rem; font-size: .86rem; }
+        a { color: var(--green); text-underline-offset: 3px; }
+        @media (max-width: 740px) {
+            .experiment { grid-template-columns: 1fr; gap: 14px; }
+            .controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+            .result { margin-top: 0; }
+        }
+        @media (max-width: 610px) {
+            .compare { grid-template-columns: 1fr; }
+            .controls { display: block; }
+            .result { margin-top: .7rem; }
+        }
+        @media (pointer: coarse) { .choices span, .playback button, .region-demo button { min-height: 44px; } }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <h1>초록 발딛기 영역은 왜 둥글까?</h1>
+        <p>같은 충격을 받고, 똑같이 <strong>32 cm 앞</strong>에 첫발을 디뎌 볼게요. 발이 닿는 시각에 따라 그다음에 할 일이 달라져요.</p>
+    </header>
+
+    <section aria-labelledby="time-heading">
+        <h2 id="time-heading">먼저, 한 발로 받는 위치를 찾아봐요</h2>
+        <p class="intro"><strong>캡처 포인트(CP)는 그 순간에 발을 디디고 버티면, 한 발로 몸의 쏠림을 멈출 수 있는 자리예요.</strong> 착지한 뒤 몸의 수평 속도가 서서히 줄어들어요.</p>
+        <ol class="cp-sequence">
+            <li>이 그림에서 ‘지금’은 <strong>충격을 받은 직후</strong>예요. 그 순간의 무게중심 위치와 수평 속도로 구한 <strong>지금 CP</strong>는 지지점에서 20 cm 앞에 있어요.</li>
+            <li>프로젝트 코드는 지지발 상태와 걸음 진행 상황을 보고 <strong>첫발이 땅에 닿기까지 남은 시간</strong>을 예상해요. 아래 버튼으로 그 시간을 바꿔 볼 수 있어요.</li>
+            <li>그동안 같은 지지점을 유지하면 지금 CP가 어디까지 이동할지 예측해요. 그렇게 구한 점이 <strong>착지 시점 CP</strong>예요.</li>
+        </ol>
+        <div class="experiment">
+            <figure class="ground">
+                <figcaption class="ground-head"><span>지지점에서 앞으로 잰 거리 (cm)</span><span>밀리는 방향 →</span></figcaption>
+                <svg id="time-map" role="img" aria-label="첫 착지 시각에 따른 캡처 포인트의 이동"></svg>
+            </figure>
+            <div class="controls">
+                <fieldset>
+                    <legend>지금부터 첫발이 닿기까지</legend>
+                    <div class="choices">
+                        <label><input type="radio" name="time" value="0.15" checked><span>0.15초</span></label>
+                        <label><input type="radio" name="time" value="0.25"><span>0.25초</span></label>
+                        <label><input type="radio" name="time" value="0.35"><span>0.35초</span></label>
+                    </div>
+                </fieldset>
+                <div class="result" aria-live="polite" aria-atomic="true">
+                    <strong id="time-title">착지할 때 CP는 32 cm 앞</strong>
+                    <p id="time-note">첫 착지까지 0.15초가 걸리면 CP는 지지점 기준 20 cm에서 약 32 cm로 이동해요.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section aria-labelledby="place-heading">
+        <h2 id="place-heading">이번엔 0.25초의 ‘지금 CP’를 고정하고 ①을 옮겨 봐요</h2>
+        <p class="intro">첫발이 닿는 <strong>0.25초를 새 ‘지금’</strong>으로 볼게요. 이때의 <strong>지금 CP ◆</strong>는 44 cm 앞이에요. <strong>첫발이 ◆에 닿으면 거기에 디뎌 한 걸음으로 회복할 수 있어요.</strong> 다른 첫발 후보 ①도 하나씩 살펴봐요. ②는 ①을 디딘 뒤 0.30초가 지난 <strong>0.55초의 착지 시점 CP</strong>예요. 이 예시에서는 ①에서 ②까지 어느 방향으로든 최대 40 cm를 디딜 수 있어요.</p>
+        <div class="experiment">
+            <figure class="ground">
+                <figcaption class="ground-head"><span>위에서 본 지면 · 아래쪽이 몸의 오른쪽</span><span>밀리는 방향 →</span></figcaption>
+                <svg id="place-map" role="img" aria-label="0.25초의 지금 CP를 중심으로 첫발 ①과 다음 착지 시점 CP ②의 배치를 돌려 보는 그림"></svg>
+                <div class="legend" aria-hidden="true">
+                    <span><i class="symbol cp"></i>지금 CP (0.25초)</span>
+                    <span><i class="symbol first">1</i>첫발 후보 (0.25초)</span>
+                    <span><i class="symbol second">2</i>착지 시점 CP (0.55초)</span>
+                    <span><i class="symbol region"></i>회복 가능한 ① 자리</span>
+                    <span id="moving-key" hidden><i class="symbol cp moving"></i>재생 시각의 CP</span>
+                </div>
+                <div class="region-demo">
+                    <p id="region-note" aria-live="polite">①을 ◆보다 약 12 cm 뒤에 놓으면 ②는 ①에서 앞으로 약 30 cm예요. 이제 ◆를 중심으로 이 배치를 90도 돌려 봐요.</p>
+                    <p class="distances"><span>◆에서 ①까지 <strong id="first-distance">약 12 cm</strong></span><span>①에서 ②까지 <strong id="next-distance">약 30 cm</strong></span></p>
+                    <button id="build-region" type="button" aria-controls="place-map region-note">◆를 중심으로 90도 돌리기</button>
+                </div>
+            </figure>
+            <div class="controls">
+                <fieldset>
+                    <legend>0.25초에 ①을 어디에 놓을까요?</legend>
+                    <div class="choices">
+                        <label><input type="radio" name="place" value="short" checked><span>◆ 뒤 약 12 cm (32 cm 지점)</span></label>
+                        <label><input type="radio" name="place" value="direct"><span>지금 CP ◆ 위</span></label>
+                        <label><input type="radio" name="place" value="side"><span>◆ 오른쪽 약 12 cm</span></label>
+                        <label><input type="radio" name="place" value="edge"><span>◆에서 약 15.6 cm (경계)</span></label>
+                        <label><input type="radio" name="place" value="outside"><span>◆ 뒤 20 cm</span></label>
+                    </div>
+                </fieldset>
+                <div class="result" aria-live="polite" aria-atomic="true">
+                    <strong id="place-title">①은 32 cm, ◆는 44 cm, ②는 62 cm 앞</strong>
+                    <p id="place-note">32 cm는 0.15초에 CP가 있던 자리예요. 예를 들어 0.25초에 다리가 32 cm까지만 닿는다면, 거기에 첫발을 딛고 다음 발로 62 cm 지점을 받아 균형을 되찾을 수 있어요.</p>
+                </div>
+                <div class="playback">
+                    <button id="play-next" type="button">0.55초까지 CP 이동 보기</button>
+                    <output id="place-clock" aria-live="off">0.25초 · 첫발 착지</output>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section aria-labelledby="shape-heading">
+        <h2 id="shape-heading">어떤 첫발 자리들을 한꺼번에 칠할까요?</h2>
+        <p class="intro">앞에서 ①이 한 바퀴 돌며 그린 원은 첫 착지 시각이 0.25초일 때의 결과예요. 첫 착지 시각을 여러 개 겹치면 각 원의 중심인 ◆도 앞으로 이동해요.</p>
+        <div class="compare">
+            <figure class="ground">
+                <figcaption>
+                    <h3>0.25초 한 시각만 칠하면</h3>
+                    <p>44 cm에 고정한 지금 CP ◆ 주위로 ① 자리가 모여요.</p>
+                </figcaption>
+                <svg id="fixed-map" role="img" aria-label="착지 시각을 0.25초로 고정하면 CP 주위에 둥근 첫발 영역이 생긴다"></svg>
+            </figure>
+            <figure class="ground">
+                <figcaption>
+                    <h3>0.15초부터 0.35초까지 겹치면</h3>
+                    <p>CP가 32 cm에서 60 cm까지 이동해 긴 띠가 생겨요.</p>
+                </figcaption>
+                <svg id="sweep-map" role="img" aria-label="여러 시각의 첫발 회복 영역을 겹치면 밀리는 방향으로 길어진다"></svg>
+            </figure>
+        </div>
+        <div class="project">
+            <p><strong>PARS는 첫 착지 시각 하나를 정하고, 그 시각에 첫발을 놓아 회복할 수 있는 영역을 구해요.</strong> 일반 딛기에서 회복 영역과 발이 닿는 영역이 겹치면, 겹친 곳에서 기본 발 간격과 보폭을 반영한 목표에 가까운 후보부터 자세를 검사해요. 화면의 진초록 점은 회복 영역의 면적 중심이고, 흰 점은 선택한 착지점이에요.</p>
+            <p>위 그림에서 40 cm는 두 걸음 예시를 위해 정한 ①과 ② 사이의 최대 거리예요. 실제 PARS에서는 움직이는 발 자체의 출발점에서 최대 이동 거리(기본값 1.0 m)를 재요. 발바닥 넓이, 다리 길이, 발 간격과 교차 딛기를 반영해 최대 세 걸음까지 살펴보므로 초록 외곽은 자세에 따라 달라져요.</p>
+        </div>
+        <p class="source"><a href="../FOOTSTEP_RECOVERY_REGIONS.md">프로젝트의 회복 영역 계산과 화면 표시</a></p>
+    </section>
+    <noscript><p>착지 시각과 첫발 위치를 바꿔 보려면 브라우저에서 JavaScript를 켜 주세요.</p></noscript>
+</main>
+<script>
+(() => {
+    'use strict';
+    const ns = 'http://www.w3.org/2000/svg';
+    // 거리 단위는 cm다. COM 높이 1 m, 고정 지지점 0 cm, 현재 CP는 전방 20 cm다.
+    const omega = Math.sqrt(9.81 / 1);
+    const firstTime = .25;
+    const followingTime = .30;
+    const nextStepLimit = 40;
+    const cpAt = time => 20 * Math.exp(omega * time);
+    const landingCP = cpAt(firstTime);
+    const growth = Math.exp(omega * followingTime);
+    // 첫발에서 다음 발까지 필요한 거리 = 성장 배율 × 첫 착지 시점의 CP 오차.
+    const allowedError = nextStepLimit / growth;
+    const shortFoot = cpAt(.15);
+    const shortOffset = landingCP - shortFoot;
+    const examples = {
+        short: [shortFoot, 0],
+        direct: [landingCP, 0],
+        side: [landingCP, shortOffset],
+        edge: [landingCP, allowedError],
+        outside: [landingCP - 20, 0]
+    };
+    const maps = Object.fromEntries(['time', 'place', 'fixed', 'sweep'].map(key =>
+        [key, document.getElementById(key + '-map')]));
+    const playButton = document.getElementById('play-next');
+    const placeClock = document.getElementById('place-clock');
+    const regionButton = document.getElementById('build-region');
+    const regionNote = document.getElementById('region-note');
+    const firstDistance = document.getElementById('first-distance');
+    const nextDistance = document.getElementById('next-distance');
+    const movingKey = document.getElementById('moving-key');
+    const regionViews = ['one', 'quarter', 'boundary', 'samples', 'area'];
+    let regionView = 'one';
+    let atNextTouchdown = false;
+    let frameId = 0;
+    let moveCP;
+    const colors = {
+        ink: 'var(--ink)', muted: 'var(--muted)', grid: 'var(--grid)', green: 'var(--green)',
+        fill: 'var(--green-fill)', amber: 'var(--amber)', blue: 'var(--blue)', red: 'var(--red)',
+        paper: 'var(--paper)', rule: 'var(--rule)'
+    };
+
+    function add(parent, tag, attrs, content) {
+        const mark = document.createElementNS(ns, tag);
+        for (const [key, value] of Object.entries(attrs)) mark.setAttribute(key, value);
+        if (content !== undefined) mark.textContent = content;
+        parent.appendChild(mark);
+        return mark;
+    }
+    function textAt(parent, x, y, content, attrs = {}) {
+        return add(parent, 'text', {x, y, fill: colors.ink, 'text-anchor': 'middle', ...attrs}, content);
+    }
+    function line(parent, x1, y1, x2, y2, attrs = {}) {
+        return add(parent, 'line', {x1, y1, x2, y2, stroke: colors.grid, ...attrs});
+    }
+    function diamond(parent, x, y, size, filled) {
+        const points = [[x, y-size], [x+size, y], [x, y+size], [x-size, y]].map(p => p.join(',')).join(' ');
+        return add(parent, 'polygon', {points, fill: filled ? colors.amber : colors.paper, stroke: colors.amber, 'stroke-width': 2});
+    }
+    function foot(parent, x, y, number, feasible = true) {
+        const second = number === 2;
+        const stroke = second ? (feasible ? colors.blue : colors.red) : colors.ink;
+        add(parent, 'circle', {cx: x, cy: y, r: 10, fill: second ? colors.paper : colors.ink,
+            stroke, 'stroke-width': 2, 'data-foot': number});
+        textAt(parent, x, y, number, {class: 'foot-number', fill: second ? stroke : colors.paper, dy: '.35em'});
+    }
+    function arrow(parent, from, to, stroke, insetStart = 0, insetEnd = 0, dashed = false) {
+        const dx = to[0] - from[0], dy = to[1] - from[1];
+        const distance = Math.hypot(dx, dy);
+        if (distance < insetStart + insetEnd + 6) return;
+        const ux = dx / distance, uy = dy / distance;
+        const tip = [to[0] - insetEnd * ux, to[1] - insetEnd * uy];
+        const back = [tip[0] - 6 * ux, tip[1] - 6 * uy];
+        line(parent, from[0] + insetStart * ux, from[1] + insetStart * uy, back[0], back[1],
+            {stroke, 'stroke-width': 2, 'stroke-dasharray': dashed ? '4 3' : 'none'});
+        add(parent, 'polygon', {points: [tip, [back[0]-3.5*uy,back[1]+3.5*ux],
+            [back[0]+3.5*uy,back[1]-3.5*ux]].map(p => p.join(',')).join(' '), fill: stroke});
+    }
+
+    function ground(svg, kind, description) {
+        const width = Math.max(1, svg.getBoundingClientRect().width);
+        const pad = Math.min(32, Math.max(17, width * .046));
+        const scale = Math.max(.01, (width - 2 * pad) / 86);
+        const x = cm => pad + cm * scale;
+        const range = kind === 'time' ? 0 : kind === 'place' ? 26 : 17;
+        const centerY = kind === 'time' ? 59 : 15 + range * scale;
+        const baseline = kind === 'time' ? 92 : centerY + range * scale + 16;
+        const height = baseline + 28;
+        const y = cm => centerY + cm * scale;
+        svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+        svg.setAttribute('height', height);
+        svg.replaceChildren();
+        svg.setAttribute('aria-label', description);
+        const grid = add(svg, 'g', {'aria-hidden': 'true'});
+        for (let cm = 0; cm <= 80; cm += 10) {
+            line(grid, x(cm), 9, x(cm), baseline, {'stroke-opacity': cm % 20 ? .55 : 1});
+        }
+        if (range) {
+            for (let cm = -10; cm <= 10; cm += 10) line(grid, x(0), y(cm), x(82), y(cm));
+        }
+        line(grid, x(0), baseline, x(82), baseline, {stroke: colors.rule});
+        for (let cm = 0; cm <= 80; cm += 20) {
+            line(grid, x(cm), baseline, x(cm), baseline + 4, {stroke: colors.muted});
+            textAt(grid, x(cm), baseline + 17, String(cm), {class: 'tick'});
+        }
+        return {svg, x, y, scale};
+    }
+
+    function drawTime() {
+        const time = Number(document.querySelector('input[name="time"]:checked').value);
+        const cp = cpAt(time);
+        const distance = Math.round(cp) + ' cm';
+        const title = '착지할 때 CP는 ' + distance + ' 앞';
+        const note = '첫 착지까지 ' + time.toFixed(2) + '초가 걸리면 CP는 지지점 기준 20 cm에서 약 ' + distance + '로 이동해요.';
+        document.getElementById('time-title').textContent = title;
+        document.getElementById('time-note').textContent = note;
+        const {svg, x, y} = ground(maps.time, 'time', note + ' 지지점은 0 cm, 처음 CP는 20 cm입니다.');
+        const cy = y(0);
+        line(svg, x(0), cy, x(80), cy, {stroke: colors.rule, 'stroke-width': 1.4});
+        add(svg, 'circle', {cx: x(0), cy, r: 4, fill: colors.ink});
+        textAt(svg, x(0), cy - 17, '지지점', {'text-anchor': 'start'});
+        arrow(svg, [x(20), cy], [x(cp), cy], colors.amber, 7, 10);
+        diamond(svg, x(20), cy, 5, false);
+        textAt(svg, x(20), cy + 22, '지금 CP · 20 cm', {fill: colors.muted});
+        const landing = diamond(svg, x(cp), cy, 7, true);
+        landing.setAttribute('data-cp-forward', cp);
+        textAt(svg, x(cp), cy - 17, '착지 시점 CP · ' + distance, {fill: colors.amber});
+    }
+
+    function testFirstFoot(forward, lateral) {
+        // 첫발이 새 지지점이 되면 첫 착지 순간의 CP 오차가 다음 착지까지 모든 수평 방향에서 같은 비율로 커진다.
+        const forwardStep = growth * (landingCP - forward);
+        const lateralStep = growth * -lateral;
+        const needed = Math.hypot(forwardStep, lateralStep);
+        // 원 위를 회전할 때 생기는 부동소수점 오차까지 포함해 경계점을 판정한다.
+        return {next: [forward + forwardStep, lateral + lateralStep], needed, canRecover: needed <= nextStepLimit + 1e-9};
+    }
+
+    function drawFirstFootTrials(svg, x, y, scale, animate) {
+        if (regionView === 'area') {
+            add(svg, 'circle', {cx: x(landingCP), cy: y(0), r: allowedError * scale, fill: colors.fill, stroke: colors.green, 'stroke-width': 1.5});
+            const diagonal = allowedError / Math.sqrt(2);
+            const edgeX = x(landingCP + diagonal);
+            const edgeY = y(-diagonal);
+            line(svg, x(landingCP), y(0), edgeX, edgeY, {stroke: colors.green, 'stroke-dasharray': '3 3'});
+            textAt(svg, edgeX + 3, edgeY - 3, allowedError.toFixed(1) + ' cm', {'text-anchor': 'start', fill: colors.green});
+            return;
+        }
+        if (regionView !== 'samples') return;
+        add(svg, 'circle', {cx: x(landingCP), cy: y(0), r: allowedError * scale, fill: 'none', stroke: colors.green, 'stroke-opacity': .65});
+        // 정사각 격자에 첫발을 하나씩 놓고, 선택 버튼과 같은 두 번째 보폭 판정으로 각 자리를 표시한다.
+        const group = add(svg, 'g', {'aria-hidden': 'true', 'data-trials': ''});
+        const size = Math.max(1.35, Math.min(3.4, .55 * scale));
+        const arm = size * .86;
+        for (let col = -8; col <= 8; col++) {
+            const forward = landingCP + col * 2.5;
+            for (let row = -8; row <= 8; row++) {
+                const lateral = row * 2.5;
+                const cx = x(forward);
+                const cy = y(lateral);
+                const pass = testFirstFoot(forward, lateral).canRecover;
+                const mark = pass
+                    ? add(group, 'circle', {cx, cy, r: size, fill: colors.green})
+                    : add(group, 'path', {d: 'M' + (cx-arm) + ',' + (cy-arm) + ' l' + 2*arm + ',' + 2*arm +
+                        ' M' + (cx-arm) + ',' + (cy+arm) + ' l' + 2*arm + ',' + -2*arm, stroke: colors.muted, 'stroke-opacity': .45, fill: 'none'});
+                if (animate) {
+                    mark.setAttribute('class', 'trial-appears');
+                    mark.style.setProperty('--delay', ((col + 8) * 70 + (row + 8) * 3) + 'ms');
+                }
+            }
+        }
+    }
+
+    function animateFor(duration, drawFrame) {
+        cancelAnimationFrame(frameId);
+        if (!duration || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            drawFrame(1);
+            return;
+        }
+        const start = performance.now();
+        drawFrame(0);
+        function advance(now) {
+            const progress = Math.max(0, Math.min(1, (now - start) / duration));
+            drawFrame(progress);
+            if (progress < 1) frameId = requestAnimationFrame(advance);
+        }
+        frameId = requestAnimationFrame(advance);
+    }
+
+    function drawPair(layer, x, y, forward, lateral) {
+        layer.replaceChildren();
+        const {next, needed, canRecover} = testFirstFoot(forward, lateral);
+        const offset = Math.hypot(forward - landingCP, lateral);
+        layer.ownerSVGElement.setAttribute('data-required-cm', needed);
+        layer.ownerSVGElement.setAttribute('data-feasible', canRecover);
+        const exactLimit = Math.abs(needed - nextStepLimit) < 1e-9;
+        const shownOffset = Math.abs(offset - shortOffset) < 1e-9 ? Math.round(shortOffset) : Number(offset.toFixed(1));
+        firstDistance.textContent = offset === 0 ? '0 cm' : '약 ' + shownOffset + ' cm';
+        nextDistance.textContent = (needed === 0 || exactLimit ? '' : '약 ') + Math.round(needed) + ' cm';
+        if (needed > 0) {
+            arrow(layer, [x(forward), y(lateral)], [x(next[0]), y(next[1])], canRecover ? colors.blue : colors.red, 12, 13, true);
+            foot(layer, x(next[0]), y(next[1]), 2, canRecover);
+        }
+        add(layer, 'circle', {cx: x(forward), cy: y(lateral), r: 17, fill: 'none', stroke: canRecover ? colors.green : colors.red,
+            'stroke-width': 2.5, 'stroke-dasharray': canRecover ? 'none' : '3 3'});
+        foot(layer, x(forward), y(lateral), 1);
+    }
+
+    function firstFootTrace(svg, x, y, scale, quarterTurn) {
+        const radius = quarterTurn ? shortOffset : allowedError;
+        const arc = ' A ' + radius * scale + ' ' + radius * scale + ' 0 0 0 ';
+        const bottom = x(landingCP) + ' ' + y(radius);
+        let path;
+        if (quarterTurn) {
+            const [nextForward] = testFirstFoot(shortFoot, 0).next;
+            line(svg, x(shortFoot), y(0), x(nextForward), y(0), {stroke: colors.muted, 'stroke-dasharray': '3 4'});
+            add(svg, 'circle', {cx: x(shortFoot), cy: y(0), r: 4, fill: colors.green});
+            add(svg, 'circle', {cx: x(nextForward), cy: y(0), r: 4, fill: colors.paper, stroke: colors.muted});
+            path = 'M ' + x(shortFoot) + ' ' + y(0) + arc + bottom;
+        } else {
+            path = 'M ' + bottom + arc + x(landingCP) + ' ' + y(-radius) + arc + bottom;
+        }
+        return add(svg, 'path', {d: path, fill: 'none', stroke: colors.green, 'stroke-width': 2.5,
+            pathLength: 1, 'stroke-dasharray': '1 1', 'stroke-dashoffset': 1, 'data-first-trace': ''});
+    }
+
+    function drawPlace(animateView = false) {
+        cancelAnimationFrame(frameId);
+        const key = document.querySelector('input[name="place"]:checked').value;
+        const [f, side] = examples[key];
+        const {canRecover} = testFirstFoot(f, side);
+        const poses = {
+            short: ['①은 32 cm, ◆는 44 cm, ②는 62 cm 앞', '32 cm는 0.15초에 CP가 있던 자리예요. 예를 들어 0.25초에 다리가 32 cm까지만 닿는다면, 거기에 첫발을 딛고 다음 발로 62 cm 지점을 받아 균형을 되찾을 수 있어요.'],
+            side: ['①은 ◆ 오른쪽, ②는 ① 왼쪽', '몸의 오른쪽은 그림 아래쪽이에요. ◆ 오른쪽의 ①을 첫발 후보로 시험하면 다음 발이 왼쪽의 ②까지 닿아요. 그래서 이 ① 자리도 초록 영역에 포함돼요.'],
+            direct: ['①을 지금 CP ◆ 위에 놓으면', '①과 ◆가 겹쳐요. 이 한 발을 딛고 버티면 몸의 수평 속도가 서서히 줄어들어요.'],
+            edge: ['①이 초록 원의 경계에 닿는 경우', '이 예시에서 다음 발은 어느 방향으로든 ①에서 최대 40 cm까지 디딜 수 있어요.'],
+            outside: ['②가 ①에서 약 51 cm 앞으로', '①을 ◆보다 20 cm 뒤에 놓으면 보폭 한계 40 cm를 넘어요. 이 ① 자리는 초록 원 밖이에요.']
+        };
+        const descriptions = {
+            one: key === 'short' ? '①을 ◆보다 약 12 cm 뒤에 놓으면 ②는 ①에서 앞으로 약 30 cm예요. 이제 ◆를 중심으로 이 배치를 90도 돌려 봐요.'
+                : '90도 회전은 ①을 32 cm에 둔 배치에서 시작해요. ◆는 44 cm에 고정해요.',
+            quarter: '같은 0.25초에 놓을 수 있는 두 첫발 후보를 비교해요. ◆를 중심으로 배치를 90도 돌리면 ①은 ◆ 오른쪽 약 12 cm에 오고, ②는 ①에서 왼쪽으로 약 30 cm예요. 연한 가로 점선이 돌리기 전 배치예요. 두 ① 자리 모두 ②가 닿아서 초록색이에요.',
+            boundary: '앞 장면에서는 ①에서 ②까지 약 30 cm였으니 그 거리만 디디면 돼요. 이번에는 회복 가능한 ① 자리의 끝을 찾아봐요. ①을 ◆에서 약 15.6 cm 떨어뜨리면 필요한 다음 보폭이 예시의 상한인 40 cm에 닿아요. 그 거리에서 ①이 한 바퀴 돌며 그리는 선이 테두리예요.',
+            samples: '테두리보다 ◆에 가까운 ① 자리도 수습할 수 있어요. 초록 점마다 ①에서 ②까지 40 cm 이내예요. 회색 × 자리에서는 40 cm를 넘어요.',
+            area: '초록 원은 최대 두 걸음 안에 균형을 되찾을 수 있는 첫발 ① 후보를 모은 영역이에요. 가운데 ◆에 디디면 첫발로 충분해요. 이 예시에서 ◆로부터 약 15.6 cm 이내인 다른 후보들은 다음 발이 ②까지 40 cm 안에 닿아서 함께 포함돼요.'
+        };
+        const actions = {
+            one: key === 'short' ? '◆를 중심으로 90도 돌리기' : '①을 32 cm에 놓고 90도 돌리기',
+            quarter: '①으로 경계 한 바퀴 그리기', boundary: '테두리 안쪽의 ① 자리도 검사하기',
+            samples: '안쪽까지 초록색으로 칠하기', area: '①을 32 cm에 두고 다시 보기'
+        };
+        document.getElementById('place-title').textContent = poses[key][0];
+        document.getElementById('place-note').textContent = poses[key][1];
+        regionButton.textContent = actions[regionView];
+        regionNote.textContent = descriptions[regionView];
+        const {svg, x, y, scale} = ground(maps.place, 'place', poses[key].join('. ') + ' ' + regionNote.textContent);
+        svg.setAttribute('data-region-view', regionView);
+        drawFirstFootTrials(svg, x, y, scale, animateView);
+        const quarterTurn = regionView === 'quarter';
+        const orbit = quarterTurn || regionView === 'boundary';
+        const trace = orbit ? firstFootTrace(svg, x, y, scale, quarterTurn) : null;
+        const pair = add(svg, 'g', {});
+        // ◆는 비교의 기준이 되는 0.25초 위치에 남기고, 시간 재생에는 별도의 빈 마름모를 사용한다.
+        const fixedCP = diamond(svg, x(landingCP), y(0), key === 'direct' ? 15 : 6.5, true);
+        fixedCP.setAttribute('id', 'fixed-place-cp');
+        if (key === 'direct') svg.insertBefore(fixedCP, pair);
+        const marker = add(svg, 'g', {'data-moving-cp': ''});
+        const dot = diamond(marker, 0, 0, 1, false);
+        moveCP = progress => {
+            const elapsed = progress * followingTime;
+            const factor = Math.exp(omega * elapsed);
+            const front = f + (landingCP - f) * factor;
+            const lateral = side - side * factor;
+            const size = progress === 1 ? 15 : 7;
+            marker.setAttribute('visibility', progress === 0 ? 'hidden' : 'visible');
+            movingKey.hidden = progress === 0;
+            marker.setAttribute('transform', 'translate(' + x(front) + ' ' + y(lateral) + ')');
+            marker.setAttribute('data-front-cm', front);
+            marker.setAttribute('data-side-cm', lateral);
+            dot.setAttribute('points', '0,' + -size + ' ' + size + ',0 0,' + size + ' ' + -size + ',0');
+            dot.setAttribute('fill', 'none');
+            const phase = progress === 0 ? ' · 첫발 착지' : progress === 1 ? (canRecover ? ' · ②에 착지' : ' · 보폭 한계 밖') : '';
+            placeClock.textContent = (firstTime + elapsed).toFixed(2) + '초' + phase;
+        };
+        playButton.disabled = key === 'direct';
+        playButton.textContent = atNextTouchdown ? '0.25초로 돌아가기' : '0.55초까지 CP 이동 보기';
+        moveCP(atNextTouchdown ? 1 : 0);
+        if (!orbit) {
+            drawPair(pair, x, y, f, side);
+            return;
+        }
+        animateFor(animateView ? (quarterTurn ? 1100 : 3000) : 0, progress => {
+            // 경계 단계의 처음 20% 동안은 ①을 반지름 끝까지 옮기고, 이후에는 반지름을 고정한다.
+            const sweep = quarterTurn ? progress : Math.max(0, (progress - .2) / .8);
+            const radius = quarterTurn ? shortOffset : shortOffset + (allowedError - shortOffset) * Math.min(1, progress / .2);
+            const angle = quarterTurn ? sweep * Math.PI / 2 : Math.PI / 2 + sweep * 2 * Math.PI;
+            const forward = landingCP - radius * Math.cos(angle);
+            const lateral = radius * Math.sin(angle);
+            trace.setAttribute('stroke-dashoffset', 1 - sweep);
+            drawPair(pair, x, y, forward, lateral);
+        });
+    }
+
+    regionButton.addEventListener('click', () => {
+        regionView = regionViews[(regionViews.indexOf(regionView) + 1) % regionViews.length];
+        const preset = {one: 'short', quarter: 'side', boundary: 'edge'}[regionView];
+        if (preset) document.querySelector('input[name="place"][value="' + preset + '"]').checked = true;
+        atNextTouchdown = false;
+        drawPlace(true);
+    });
+
+    playButton.addEventListener('click', () => {
+        // 방향을 돌리는 도중 눌러도 선택한 ① 자리를 확정한 뒤 그 위치에서 시간 재생을 시작한다.
+        drawPlace();
+        atNextTouchdown = !atNextTouchdown;
+        playButton.textContent = atNextTouchdown ? '0.25초로 돌아가기' : '0.55초까지 CP 이동 보기';
+        if (atNextTouchdown) animateFor(900, moveCP);
+        else moveCP(0);
+    });
+
+    function drawComparison(svg, sweep) {
+        const {x, y, scale} = ground(svg, 'compare', svg.getAttribute('aria-label'));
+        const start = sweep ? shortFoot : landingCP;
+        const end = sweep ? cpAt(.35) : landingCP;
+        const radius = allowedError * scale;
+        // 이 예시에서 매 시각의 원 반지름은 같다. 그 중심이 직선을 따라 움직일 때의 합집합이다.
+        add(svg, 'rect', {x: x(start) - radius, y: y(0) - radius, width: x(end) - x(start) + 2 * radius,
+            height: 2 * radius, rx: radius, fill: colors.fill, stroke: colors.green, 'stroke-width': 1.5});
+        if (sweep) {
+            for (const time of [.15, .25, .35]) {
+                add(svg, 'circle', {cx: x(cpAt(time)), cy: y(0), r: radius, fill: 'none', stroke: colors.green,
+                    'stroke-dasharray': '3 4', 'stroke-opacity': .55});
+            }
+            line(svg, x(start), y(0), x(end), y(0), {stroke: colors.amber, 'stroke-width': 1.2});
+        }
+        for (const cm of sweep ? [start, landingCP, end] : [landingCP]) diamond(svg, x(cm), y(0), 5, true);
+    }
+
+    function renderAll() {
+        drawTime();
+        drawPlace();
+        drawComparison(maps.fixed, false);
+        drawComparison(maps.sweep, true);
+    }
+    for (const radio of document.querySelectorAll('input[name="time"]')) radio.addEventListener('change', drawTime);
+    for (const radio of document.querySelectorAll('input[name="place"]')) {
+        radio.addEventListener('change', () => {
+            if (regionView === 'quarter' || regionView === 'boundary') regionView = 'one';
+            atNextTouchdown = false;
+            drawPlace();
+        });
+    }
+    renderAll();
+    window.addEventListener('resize', renderAll);
+})();
+</script>
+</body>
+</html>
