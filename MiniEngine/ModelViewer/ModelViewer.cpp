@@ -903,39 +903,43 @@ void ModelViewer::DrawMapSelection()
         const int columns = width >= 640.0f ? 2 : 1;
         if (ImGui::BeginTable("Map choices", columns, ImGuiTableFlags_SizingStretchSame, ImVec2(width, 0)))
         {
-            for (uint32_t index = 0; index < static_cast<uint32_t>(PhysicsDemo::MapId::Count); ++index)
+            struct MapChoice
             {
-                const PhysicsDemo::MapId map = static_cast<PhysicsDemo::MapId>(index);
+            public:
+                ImU32 accent;
+                PhysicsDemo::MapId map;
+            };
+            static constexpr MapChoice mapChoices[] =
+            {
+                { IM_COL32(103, 174, 211, 255), PhysicsDemo::MapId::TestYard },
+                { IM_COL32(224, 145, 110, 255), PhysicsDemo::MapId::Cliff },
+                { IM_COL32(218, 183, 121, 255), PhysicsDemo::MapId::Gatehouse }
+            };
+            for (const MapChoice& choice : mapChoices)
+            {
                 ImGui::TableNextColumn();
-                ImGui::PushID(static_cast<int>(index));
+                ImGui::PushID(static_cast<int>(choice.map));
                 const ImVec2 start = ImGui::GetCursorScreenPos();
                 const ImVec2 size(ImGui::GetContentRegionAvail().x, 166);
                 ImGui::BeginDisabled(m_PendingMap != PhysicsDemo::MapId::Count);
                 if (ImGui::InvisibleButton("Enter map", size))
                 {
                     m_MapError.clear();
-                    m_PendingMap = map;
+                    m_PendingMap = choice.map;
                 }
                 const bool hovered = ImGui::IsItemHovered();
                 ImDrawList* draw = ImGui::GetWindowDrawList();
-                static constexpr ImU32 accents[] =
-                {
-                    IM_COL32(103, 174, 211, 255), IM_COL32(118, 196, 166, 255),
-                    IM_COL32(202, 179, 110, 255), IM_COL32(224, 145, 110, 255),
-                    IM_COL32(218, 183, 121, 255)
-                };
-                static_assert(_countof(accents) == static_cast<size_t>(PhysicsDemo::MapId::Count));
                 draw->AddRectFilled(start, ImVec2(start.x + size.x, start.y + size.y),
                     hovered ? IM_COL32(38, 57, 78, 255) : IM_COL32(25, 37, 53, 255), 10);
                 draw->AddRect(start, ImVec2(start.x + size.x, start.y + size.y),
-                    hovered ? accents[index] : IM_COL32(49, 65, 85, 255), 10);
+                    hovered ? choice.accent : IM_COL32(49, 65, 85, 255), 10);
                 draw->AddRectFilled(ImVec2(start.x + 18, start.y + 21),
-                    ImVec2(start.x + 22, start.y + 42), accents[index], 2);
+                    ImVec2(start.x + 22, start.y + 42), choice.accent, 2);
                 draw->AddText(ImVec2(start.x + 34, start.y + 22), IM_COL32(237, 243, 250, 255),
-                    PhysicsDemo::GetMapName(map));
+                    PhysicsDemo::GetMapName(choice.map));
                 draw->AddText(nullptr, 0, ImVec2(start.x + 20, start.y + 62), IM_COL32(173, 190, 210, 255),
-                    PhysicsDemo::GetMapDescription(map), nullptr, size.x - 40);
-                draw->AddText(ImVec2(start.x + 20, start.y + 132), accents[index], u8"클릭하여 입장  >");
+                    PhysicsDemo::GetMapDescription(choice.map), nullptr, size.x - 40);
+                draw->AddText(ImVec2(start.x + 20, start.y + 132), choice.accent, u8"클릭하여 입장  >");
                 if (hovered)
                 {
                     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
