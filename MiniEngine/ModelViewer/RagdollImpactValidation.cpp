@@ -294,7 +294,7 @@ namespace
             "decision_mode,decision_status,decision_has_target,decision_feasible,decision_pose_checks,decision_ms,"
             "normal_area,front_area,back_area,capture_pieces,decision_steps,path_rejected,"
             "animation_clip,animation_time_s,com_velocity_x,com_velocity_z,target_in_capture_margin,balance_state,"
-            "pelvis_to_lowest_sole_ratio,fall_height_threshold_ratio,"
+            "pelvis_to_support_ratio,fall_height_threshold_ratio,"
             "has_support_deadline,trajectory_duration_s,trajectory_elapsed_s,landing_time_error_s,swing_target_y,fall_steps_remaining,upper_body_clip,upper_body_time_s\n";
     }
 
@@ -2866,7 +2866,7 @@ bool RunRagdollImpactValidation(RagdollImpactTest& test, World& world, Character
                 const FootSupportSnapshot& feet = support.GetSnapshot();
                 report << "idle_release_frame=" << frame << " reason=" << static_cast<int>(dummy->GetMesh().GetRootSupportRelease())
                     << " zone=" << static_cast<int>(feet.balance.zone)
-                    << " pelvis_to_lowest_sole_ratio=" << feet.footstep.pelvisHeightRatio << std::endl;
+                    << " pelvis_to_support_ratio=" << feet.footstep.pelvisHeightRatio << std::endl;
             }
             idleMinimumWeight = PxMin(idleMinimumWeight, ragdoll.GetRootSupportWeight());
             if (frame >= 480)

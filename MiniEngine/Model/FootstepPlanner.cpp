@@ -131,6 +131,62 @@ namespace
         return std::sqrt(delta.x * delta.x + delta.z * delta.z);
     }
 
+    float LandingLoweringLimit(const FootstepFootInput& foot, const PxVec3& target, float configuredLimit)
+    {
+        const FootstepReachInput& reach = foot.reach;
+        float depth = foot.calfLength;
+        if (reach.legLength > 0 && std::isfinite(reach.legLength) && reach.hip.isFinite() && reach.ankleOffset.isFinite())
+        {
+            const PxVec3 toAnkle = target + reach.ankleOffset - reach.hip;
+            const float verticalSquared = reach.legLength * reach.legLength - toAnkle.x * toAnkle.x - toAnkle.z * toAnkle.z;
+            depth = (std::max)(0.0f, toAnkle.y + std::sqrt((std::max)(0.0f, verticalSquared)));
+        }
+        return configuredLimit > 0 ? (std::min)(depth, configuredLimit) : depth;
+    }
+
+    bool HasLoadedContact(const FootstepFootInput& foot)
+    {
+        return foot.available && foot.hasContactSample && foot.grounded &&
+            std::isfinite(foot.normalImpulse) && foot.normalImpulse > 0;
+    }
+
+    bool CanBalanceOnFoot(const FootstepFootInput& foot, const FootstepInput& input, const PxVec3& com)
+    {
+        if (!foot.available || !foot.hasContactSample || !foot.grounded || !foot.hasSoleRectangle ||
+            !foot.contactPosition.isFinite() || !foot.position.isFinite() ||
+            !IsInsideFootSupportHull(input.hull, com))
+        {
+            return false;
+        }
+        if (!foot.reach.sole.empty())
+        {
+            return IsInsideFootSupportHull(foot.reach.sole, com);
+        }
+        return IsInsideFootSupportHull(BuildFootSupportHull(FootstepPolygon(foot.corners.begin(), foot.corners.end())), com);
+    }
+
+    void ReturnToStance(FootstepCommand& command, const PxVec3& stanceTarget, const FootstepInput& input, const FootstepSettings& settings)
+    {
+        command.returningToStance = true;
+        command.target.position = stanceTarget;
+        command.startPosition = command.motion.position;
+        command.takeoffPosition = command.startPosition;
+        command.trajectoryStartStep = input.completedStep;
+        command.initialTarget = command.target.position;
+        command.initialDistance = HorizontalDistance(command.startPosition, command.target.position);
+        command.target.travelDistance = command.initialDistance;
+        command.target.recovery = {};
+        const float heightLimit = command.motion.heightLimit;
+        command.motion = {};
+        command.motion.position = command.takeoffPosition;
+        command.motion.duration = PxClamp(settings.stepDuration, MinimumFootstepDuration, MaximumFootstepDuration);
+        command.motion.progressPerSecond = 1.0f / command.motion.duration;
+        command.motion.heightLimit = heightLimit;
+        command.motion.initialHeight = (std::min)(settings.minimumLiftHeight, heightLimit);
+        command.motion.landingLockProgress = settings.landingLockProgress;
+        command.motion.valid = true;
+    }
+
     void UpdateGroundPlane(const FootstepInput& input, FootstepSnapshot& state)
     {
         PxVec3 position(0);
@@ -139,8 +195,8 @@ namespace
         for (const FootstepFootInput& foot : input.feet)
         {
             PxVec3 contactNormal = foot.normal;
-            if (foot.available && foot.hasContactSample && foot.grounded && foot.contactPosition.isFinite() &&
-                contactNormal.isFinite() && contactNormal.normalize() > 1e-6f && contactNormal.y >= .70710678f)
+            if (foot.available && foot.hasContactSample && foot.grounded && (!input.active || HasLoadedContact(foot)) &&
+                foot.contactPosition.isFinite() && contactNormal.isFinite() && contactNormal.normalize() > 1e-6f && contactNormal.y >= .70710678f)
             {
                 position += foot.contactPosition;
                 normal += contactNormal;
@@ -377,11 +433,11 @@ namespace
     bool HasLandingContact(const FootstepCommand& command, const FootstepFootInput& foot,
         const FootstepSettings& settings, bool bearingWeight, bool fallingStep)
     {
-        if (!command.hasTakenOff || !foot.grounded)
+        if (!command.hasTakenOff || !HasLoadedContact(foot))
         {
             return false;
         }
-        if (fallingStep && ((foot.landed && foot.normalImpulse > 0) || bearingWeight))
+        if (fallingStep && (foot.landed || bearingWeight))
         {
             // 넘어지면서 목표보다 일찍 바닥을 짚어도 실제 접촉이 다리를 받치면 그 자리에서 착지한다.
             return true;
@@ -596,9 +652,7 @@ namespace
             {
                 const FootstepFootInput& foot = input.feet[side];
                 PxVec3 normal = foot.normal;
-                if (foot.available && foot.hasContactSample && foot.grounded && normal.isFinite() &&
-                    normal.normalize() > 1e-6f && normal.y >= .70710678f &&
-                    std::isfinite(foot.normalImpulse) && foot.normalImpulse >= 0)
+                if (HasLoadedContact(foot) && normal.isFinite() && normal.normalize() > 1e-6f && normal.y >= .70710678f)
                 {
                     // 접촉 충격량의 수직 성분을 힘으로 바꾸고 전신 체중으로 정규화한다.
                     const float ratio = static_cast<float>(static_cast<double>(foot.normalImpulse) * normal.y / denominator);
@@ -977,16 +1031,74 @@ void FootstepPlanner::UpdateMotion(FootstepCommand& command, const FootstepFootI
     }
     motion.height = SwingHeight(motion, motion.progress);
     motion.position = SwingPosition(command, command.takeoffPosition, motion.progress);
-    if (motion.landingTargetLocked && !foot.grounded)
+    if (command.hasTakenOff && motion.progress >= 1.0f)
     {
         const double elapsed = static_cast<double>(input.completedStep - command.trajectoryStartStep) * input.fixedDeltaTime;
         const double overtime = (std::max)(0.0, elapsed - static_cast<double>(motion.duration));
-        const float requested = static_cast<float>((std::min)(overtime * motion.landingLoweringSpeed,
-            static_cast<double>(motion.maximumLandingLowering)));
-        motion.landingLowering = (std::min)(requested, motion.landingLowering + motion.landingLoweringSpeed * input.fixedDeltaTime);
+        const float searchTime = static_cast<float>((std::min)(overtime, static_cast<double>(input.fixedDeltaTime)));
+        motion.landingLowering = (std::min)(motion.maximumLandingLowering, motion.landingLowering + motion.landingLoweringSpeed * searchTime);
         motion.position.y -= motion.landingLowering;
+        const bool atLimit = motion.landingLowering >= motion.maximumLandingLowering || motion.landingLoweringSpeed == 0;
+        motion.timeAtLandingLimit = atLimit ? motion.timeAtLandingLimit + searchTime : 0.0f;
     }
     motion.valid = motion.position.isFinite();
+}
+
+void FootstepPlanner::UpdateLandingSearch(size_t side, const FootstepInput& input, const FootstepSettings& settings)
+{
+    FootstepCommand& command = m_Snapshot.feet[side];
+    const FootstepFootInput& foot = input.feet[side];
+    const size_t other = 1 - side;
+    const FootstepFootInput& support = input.feet[other];
+    FootstepLoadTransfer& transfer = m_Snapshot.loadTransfer;
+    FootstepMotion& motion = command.motion;
+    const float measured = transfer.loadRatios[side];
+    const bool searching = command.hasTakenOff && motion.progress >= 1.0f;
+    const bool otherBearsWeight = transfer.loadRatios[other] >= settings.supportLoadRatio * (1.0f - 1e-6f);
+    const bool standingOnOther = searching && otherBearsWeight && CanBalanceOnFoot(support, input, input.com);
+    const float share = support.grounded && support.contactPosition.isFinite() ?
+        FootSupportLoadFraction(support.contactPosition, measured > 0 ? foot.contactPosition : command.target.position, input.com) : 1.0f;
+    const float requiredShare = standingOnOther ? 0.0f : share;
+    // 이륙 전에는 실제로 누르는 만큼 분담하고, 착지 시한 뒤에는 빈 발의 몫을 지지발에 얹지 않는다.
+    transfer.loadLimits[side] = (std::min)(1.0f, measured);
+    if (searching && measured == 0)
+    {
+        transfer.loadLimits[other] = (std::min)(1.0f - requiredShare, transfer.loadRatios[other]);
+    }
+    motion.landingLoweringSpeed = settings.landingLoweringSpeed * (1.0f + requiredShare);
+    motion.maximumLandingLowering = LandingLoweringLimit(foot, command.target.position, settings.maximumLandingLowering);
+    UpdateMotion(command, foot, input);
+    if (!motion.valid || m_Snapshot.fallStepsRemaining > 0 || !support.available || !support.hasContactSample ||
+        motion.timeAtLandingLimit <= 0)
+    {
+        motion.unsupportedTimeAtLimit = 0;
+        return;
+    }
+    // 끝까지 뻗은 뒤에도 접촉이 없을 때 현재·예측 COM 중 어느 쪽도 남은 발로 받칠 수 없으면 낙상한다.
+    const PxVec3 predicted = input.com + input.velocity * settings.startPredictionTime;
+    const bool canRecover = otherBearsWeight && CanBalanceOnFoot(support, input, predicted);
+    if (!standingOnOther && !canRecover)
+    {
+        motion.unsupportedTimeAtLimit += (std::min)(motion.timeAtLandingLimit, input.fixedDeltaTime);
+        if (motion.unsupportedTimeAtLimit >= MinimumFootstepDuration)
+        {
+            Abort(FootstepReason::MissedLanding);
+        }
+        return;
+    }
+    motion.unsupportedTimeAtLimit = 0;
+    if (canRecover && motion.timeAtLandingLimit >= MinimumFootstepDuration && !command.returningToStance)
+    {
+        // 이륙을 관측했으면 원래 디딘 곳으로, 이미 공중에서 시작했으면 지지발 옆 기본 보폭으로 한 번 되짚는다.
+        PxVec3 stanceTarget = command.startPosition;
+        if (command.takeoffStep == command.startedStep)
+        {
+            stanceTarget = support.position + foot.stanceOffset - support.stanceOffset;
+            stanceTarget.y -= support.normal.dot(stanceTarget - support.contactPosition) / support.normal.y;
+        }
+        ReturnToStance(command, stanceTarget, input, settings);
+        transfer.loadLimits[other] = 1.0f;
+    }
 }
 
 void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings& settings)
@@ -1012,6 +1124,7 @@ void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings&
     state.loadTransfer.ready = false;
     const std::array<float, 2> previousLoads = state.loadTransfer.loadRatios;
     state.loadTransfer.loadRatios = {};
+    state.loadTransfer.loadLimits = {{1.0f, 1.0f}};
     for (FootstepCommand& command : state.feet)
     {
         command.justStarted = false;
@@ -1019,6 +1132,10 @@ void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings&
         command.hasTarget = false;
         command.motion.valid = false;
         command.motion.swingOutwardOffset = PxVec3(0);
+        if (!consecutiveSample)
+        {
+            command.motion.unsupportedTimeAtLimit = 0;
+        }
         if (!settings.pathAvoidanceEnabled)
         {
             command.target.recovery.pathRejected = false;
@@ -1029,20 +1146,24 @@ void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings&
         }
     }
     const bool enteringGroundFall = input.active && input.automaticSupport && input.groundFall && !state.fallStepsStarted;
-    if (state.aborted && !enteringGroundFall)
+    if (state.aborted && (!enteringGroundFall || state.reason == FootstepReason::MissedLanding))
     {
         return;
     }
     state.fallHeightRatio = settings.fallHeightRatio;
     state.pelvisHeightRatio = std::numeric_limits<float>::quiet_NaN();
-    const float leftSoleY = input.feet[0].position.y;
-    const float rightSoleY = input.feet[1].position.y;
-    if (input.feet[0].available && input.feet[1].available && std::isfinite(leftSoleY) && std::isfinite(rightSoleY) &&
-        std::isfinite(input.pelvisY) && std::isfinite(input.standingPelvisHeight) && input.standingPelvisHeight > 0)
+    float supportY = std::numeric_limits<float>::infinity();
+    for (const FootstepFootInput& foot : input.feet)
     {
-        // 접촉이나 발딛기 역할에 관계없이 실제 발바닥 중심 두 개 중 낮은 쪽을 쓴다.
-        const float lowestSoleY = (std::min)(leftSoleY, rightSoleY);
-        state.pelvisHeightRatio = (input.pelvisY - lowestSoleY) / input.standingPelvisHeight;
+        if (HasLoadedContact(foot) && std::isfinite(foot.contactPosition.y))
+        {
+            supportY = (std::min)(supportY, foot.contactPosition.y);
+        }
+    }
+    if (std::isfinite(supportY) && std::isfinite(input.pelvisY) &&
+        std::isfinite(input.standingPelvisHeight) && input.standingPelvisHeight > 0)
+    {
+        state.pelvisHeightRatio = (input.pelvisY - supportY) / input.standingPelvisHeight;
     }
     if (input.active && input.automaticSupport && input.rootReleased && !enteringGroundFall && state.fallStepsRemaining == 0)
     {
@@ -1112,7 +1233,7 @@ void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings&
         if (command.IsInProgress())
         {
             const float remaining = SupportLandingTime(input, state, side);
-            if (std::isfinite(remaining))
+            if (!command.returningToStance && std::isfinite(remaining))
             {
                 UpdateSupportDeadline(command, input, remaining);
             }
@@ -1123,6 +1244,7 @@ void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings&
             }
             if (!foot.available || !foot.hasContactSample)
             {
+                command.motion.unsupportedTimeAtLimit = 0;
                 command.reason = FootstepReason::NoContactSample;
                 continue;
             }
@@ -1254,6 +1376,12 @@ void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings&
         const FootstepTarget& candidate = state.candidates[side];
         if (!command.IsInProgress())
         {
+            // 착지 직후에도 새 접촉이 하중을 인계받는 동안 측정한 반력만큼 가중한다.
+            if (command.phase == FootstepPhase::Landed && (command.justLanded || state.followupFoot == static_cast<int>(1 - side)) &&
+                input.feet[1 - side].grounded && foot.grounded)
+            {
+                state.loadTransfer.loadLimits[side] = (std::min)(1.0f, state.loadTransfer.loadRatios[side]);
+            }
             if (command.justLanded || state.requestedFoot != static_cast<int>(side) || !state.needsStep)
             {
                 continue;
@@ -1317,8 +1445,6 @@ void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings&
                 PxClamp(settings.stepDuration, MinimumFootstepDuration, MaximumFootstepDuration);
             command.motion.progressPerSecond = 1.0f / command.motion.duration;
             command.motion.landingLockProgress = settings.landingLockProgress;
-            command.motion.landingLoweringSpeed = settings.landingLoweringSpeed;
-            command.motion.maximumLandingLowering = (std::min)(settings.maximumLandingLowering, foot.calfLength);
             ++state.startCount;
             state.followupFoot = -1;
             state.loadTransfer.required = state.fallStepsRemaining == 0;
@@ -1334,7 +1460,7 @@ void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings&
             CanReconsiderNormalStep(command, foot);
         const bool keepRecoveryTarget = settings.recovery.enabled && command.target.recovery.hasTarget &&
             !candidate.recovery.hasTarget;
-        if (!command.motion.landingTargetLocked && !keepRecoveryTarget && candidate.valid && (sameMode || switchToCross))
+        if (!command.returningToStance && !command.motion.landingTargetLocked && !keepRecoveryTarget && candidate.valid && (sameMode || switchToCross))
         {
             AssignTarget(command, candidate);
             if (switchToCross)
@@ -1346,7 +1472,7 @@ void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings&
                 command.landingComDirection = candidate.landingCom.direction;
             }
         }
-        else if (command.motion.landingTargetLocked && state.hasGroundPlane)
+        else if (!command.returningToStance && command.motion.landingTargetLocked && command.motion.progress < 1 && state.hasGroundPlane)
         {
             command.target.position.y -= state.groundNormal.dot(command.target.position - state.groundPosition) / state.groundNormal.y;
             command.target.normal = state.groundNormal;
@@ -1359,7 +1485,11 @@ void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings&
         command.hasTarget = true;
         command.reason = command.phase == FootstepPhase::Airborne ? FootstepReason::InFlight : FootstepReason::WaitingTakeoff;
         command.motion.swingOutwardOffset = PredictSwingOutwardOffset(input, settings, state, side);
-        UpdateMotion(command, foot, input);
+        UpdateLandingSearch(side, input, settings);
+        if (state.aborted)
+        {
+            return;
+        }
     }
     if (state.needsStep && !state.IsInProgress())
     {
@@ -1449,7 +1579,9 @@ const char* PARS::FootstepReasonLabel(FootstepReason reason)
     case FootstepReason::Landed:
         return u8"해당 발의 실제 접촉 확인";
     case FootstepReason::LowPelvis:
-        return u8"낮은 발바닥 기준 골반 높이 부족";
+        return u8"실제 지지면 기준 골반 높이 부족";
+    case FootstepReason::MissedLanding:
+        return u8"착지 실패 · 남은 지지발로 균형 유지 불가";
     case FootstepReason::RootSupportReleased:
         return u8"골반 보조 해제";
     case FootstepReason::WaitingSupportLoad:

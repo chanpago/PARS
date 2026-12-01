@@ -9,6 +9,17 @@
 
 namespace PARS
 {
+    // 두 지지점 사이에서 COM의 수평 투영이 두 번째 발에 요구하는 체중 비율이다.
+    inline float FootSupportLoadFraction(const physx::PxVec3& first, const physx::PxVec3& second,
+        const physx::PxVec3& com)
+    {
+        const physx::PxVec3 span = second - first;
+        const physx::PxVec3 offset = com - first;
+        const float lengthSquared = span.x * span.x + span.z * span.z;
+        return lengthSquared > 1e-8f ?
+            physx::PxClamp((offset.x * span.x + offset.z * span.z) / lengthSquared, 0.0f, 1.0f) : .5f;
+    }
+
     // XZ convex hull, counterclockwise without a repeated closing vertex.
     // Keep each hit's Y coordinate for drawing on the actual surface.
     inline std::vector<physx::PxVec3> BuildFootSupportHull(std::vector<physx::PxVec3> points)

@@ -732,6 +732,11 @@ namespace
         input.feet[1].normalImpulse = 0;
         ++input.completedStep;
         planner.Update(input, settings);
+        Check(!step.feet[1].justLanded && step.feet[1].IsInProgress(),
+            "a zero-load contact does not hand the next request to the other foot");
+        input.feet[1].normalImpulse = input.bodyWeight * .05f * input.fixedDeltaTime;
+        ++input.completedStep;
+        planner.Update(input, settings);
         Check(step.feet[1].justLanded && step.requestedFoot == 0 && step.startCount == 1,
             "a real landing hands the next request to the left foot despite continued impact at the right");
         ++input.completedStep;

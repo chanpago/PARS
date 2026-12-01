@@ -39,8 +39,8 @@ namespace PARS
         float stepDuration = MinimumFootstepDuration;
         float minimumLiftHeight = .03f;
         float landingLockProgress = .90f;
-        float landingLoweringSpeed = .05f;
-        float maximumLandingLowering = .03f;
+        float landingLoweringSpeed = .30f; // 기본 탐색 속도(m/s), 이동발의 예정 하중에 비례해 최대 두 배
+        float maximumLandingLowering = 0; // 0이면 현재 다리가 닿는 깊이까지 탐색
         float supportLoadRatio = .25f;
         float supportConfirmationTime = .01f;
         float fallHeightRatio = .77f;
@@ -82,7 +82,8 @@ namespace PARS
         Landed,
         LowPelvis,
         RootSupportReleased,
-        WaitingSupportLoad
+        WaitingSupportLoad,
+        MissedLanding
     };
 
     struct FootstepFootInput
@@ -221,6 +222,8 @@ namespace PARS
         float landingLoweringSpeed = 0;
         float maximumLandingLowering = 0;
         float landingLowering = 0;
+        float timeAtLandingLimit = 0;
+        float unsupportedTimeAtLimit = 0;
         bool valid = false;
         bool hasLandingError = false;
         bool landingTargetLocked = false;
@@ -258,6 +261,7 @@ namespace PARS
         bool hasTakenOff = false;
         bool justStarted = false;
         bool justLanded = false;
+        bool returningToStance = false;
     };
 
     // 지지 시한이 있으면 발을 드는 구간도 같은 궤적에 포함한다.
@@ -268,6 +272,7 @@ namespace PARS
     {
     public:
         std::array<float, 2> loadRatios{};
+        std::array<float, 2> loadLimits{{1.0f, 1.0f}};
         std::array<float, 2> confirmationTimes{};
         bool required = false;
         bool ready = false;
@@ -318,6 +323,7 @@ namespace PARS
     private:
         void Abort(FootstepReason reason);
         bool UpdateFallSteps(const FootstepInput& input);
+        void UpdateLandingSearch(size_t side, const FootstepInput& input, const FootstepSettings& settings);
         void UpdateMotion(FootstepCommand& command, const FootstepFootInput& foot, const FootstepInput& input);
 
     public:

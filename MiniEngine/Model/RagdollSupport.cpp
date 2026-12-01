@@ -1,5 +1,6 @@
 ﻿#include "Ragdoll.h"
 #include "PhysicsWorld.h"
+#include "FootSupportHull.h"
 #include <algorithm>
 #include <cmath>
 
@@ -23,6 +24,7 @@ std::vector<float> Ragdoll::ComputeSupportGeneralizedForce()
         const RagdollSupportContact& contact = m_SupportContacts[side];
         valid[side] = contact.grounded && contact.body >= 0 &&
             std::isfinite(contact.loadWeight) && contact.loadWeight > 0 &&
+            std::isfinite(contact.maximumLoadFraction) && contact.maximumLoadFraction > 0 &&
             static_cast<size_t>(contact.body) < m_Bodies.size() && contact.position.isFinite() &&
             contact.normal.isFinite() && contact.normal.y >= .70710678f;
         if (valid[side])
@@ -43,11 +45,8 @@ std::vector<float> Ragdoll::ComputeSupportGeneralizedForce()
     if (supports == 2)
     {
         // 양발 사이로 투영한 COM에 따라 하중을 분담한다. 지면반력 측정값과는 별개의 목표값이다.
-        const PxVec3 span = m_SupportContacts[1].position - m_SupportContacts[0].position;
-        const PxVec3 relative = PxVec3(float(center.GetX()), float(center.GetY()), float(center.GetZ())) - m_SupportContacts[0].position;
-
-        const float lengthSquared = span.x * span.x + span.z * span.z;
-        const float right = lengthSquared > 1e-8f ? PxClamp((relative.x * span.x + relative.z * span.z) / lengthSquared, 0.0f, 1.0f) : .5f;
+        const PxVec3 com(float(center.GetX()), float(center.GetY()), float(center.GetZ()));
+        const float right = FootSupportLoadFraction(m_SupportContacts[0].position, m_SupportContacts[1].position, com);
         const float leftWeight = (1.0f - right) * PxClamp(m_SupportContacts[0].loadWeight, 0.0f, 1.0f);
         const float rightWeight = right * PxClamp(m_SupportContacts[1].loadWeight, 0.0f, 1.0f);
         const float totalWeight = leftWeight + rightWeight;
@@ -67,6 +66,13 @@ std::vector<float> Ragdoll::ComputeSupportGeneralizedForce()
     {
         m_SupportLoads.fractions = {valid[0] ? 1.0f : 0.0f, valid[1] ? 1.0f : 0.0f};
     }
+    // 새로 닿은 발은 실측 하중까지만 맡고, 반대 발이 실제로 받을 수 있는 몫만 넘긴다.
+    const float left = m_SupportLoads.fractions[0];
+    const float right = m_SupportLoads.fractions[1];
+    const float leftLimit = valid[0] ? PxClamp(m_SupportContacts[0].maximumLoadFraction, 0.0f, 1.0f) : 0.0f;
+    const float rightLimit = valid[1] ? PxClamp(m_SupportContacts[1].maximumLoadFraction, 0.0f, 1.0f) : 0.0f;
+    m_SupportLoads.fractions[0] = (std::min)(leftLimit, left + (std::max)(0.0f, right - rightLimit));
+    m_SupportLoads.fractions[1] = (std::min)(rightLimit, right + (std::max)(0.0f, left - leftLimit));
     PxArticulationCache& cache = *m_ArticulationCache;
     PxU32 rows = 0, columns = 0;
 

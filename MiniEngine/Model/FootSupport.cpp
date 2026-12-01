@@ -580,14 +580,22 @@ void PARS::FootSupport::UpdateFootstep(SkeletalMeshComponent& mesh, const Matrix
         {
             target.soleVelocity = ragdoll.GetBodyPointVelocity(sole.bodyIndex, target.position);
         }
-        if (input.active && input.automaticSupport && planningSteps && foot.available && foot.leg.available &&
-            foot.contact.hasSample && foot.contact.grounded && sole.hipBodyIndex >= 0)
+        if (input.active && input.automaticSupport && planningSteps && foot.available && foot.leg.available && sole.hipBodyIndex >= 0)
         {
             const PxVec3 hip = ToPx(Vector3(ragdoll.GetBoneWorld(sole.hipBodyIndex).GetW()));
             const PxVec3 ankle = ToPx(Vector3(ragdoll.GetBoneWorld(sole.bodyIndex).GetW()));
-            const PxVec3 hipVelocity = ragdoll.GetBodyPointVelocity(sole.hipBodyIndex, hip);
-            target.timeToReachLimit = PredictSupportReachTime(hip - ankle, hipVelocity,
-                foot.leg.thighLength, foot.leg.calfLength);
+            if (!target.reach.available)
+            {
+                // 회복 영역 탐색을 꺼도 실제 고관절·발목으로 헛디딘 발의 수직 도달 한계를 구한다.
+                target.reach.hip = hip;
+                target.reach.ankleOffset = ankle - target.position;
+                target.reach.legLength = foot.leg.thighLength + foot.leg.calfLength;
+            }
+            if (foot.contact.hasSample && foot.contact.grounded)
+            {
+                const PxVec3 hipVelocity = ragdoll.GetBodyPointVelocity(sole.hipBodyIndex, hip);
+                target.timeToReachLimit = PredictSupportReachTime(hip - ankle, hipVelocity, foot.leg.thighLength, foot.leg.calfLength);
+            }
         }
 
         // idle기준 발배치 오프셋을 현재 캐릭터 방향으로 돌림

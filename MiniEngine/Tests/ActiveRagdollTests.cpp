@@ -98,13 +98,29 @@ void RunSupportAnkleDriveTests()
     check(std::abs(shared.stiffness / baseline.stiffness - 1.25f) < 1e-5f &&
             std::abs(shared.damping / baseline.damping - 1.25f) < 1e-5f,
         "Half body weight increases both actual PhysX PD coefficients by one quarter");
+    contacts[0].position.y = .2f;
+    contacts[1].position.x = .6f;
+    ragdoll.SetSupportContacts(contacts);
+    check(ragdoll.UpdateDriveTargets(pose, 0, error) &&
+        std::abs(ragdoll.GetSupportLoads().fractions[0] - .75f) < 1e-5f &&
+        std::abs(ragdoll.GetSupportLoads().fractions[1] - .25f) < 1e-5f,
+        "Feet at different heights share the Jacobian load according to the horizontal COM projection");
+    contacts[0].maximumLoadFraction = .05f;
+    ragdoll.SetSupportContacts(contacts);
+    check(ragdoll.UpdateDriveTargets(pose, 0, error) &&
+        std::abs(ragdoll.GetSupportLoads().fractions[0] - .05f) < 1e-5f &&
+        std::abs(ragdoll.GetSupportLoads().fractions[1] - .95f) < 1e-5f,
+        "A light touchdown accepts only its measured share and leaves the rest on the planted foot");
+    contacts[0].maximumLoadFraction = 1.0f;
+    contacts[0].position.y = 0;
+    contacts[1].position.x = .2f;
     contacts[0].loadWeight = 0;
     ragdoll.SetSupportContacts(contacts);
     check(ragdoll.UpdateDriveTargets(pose, 0, error), "Release intended load without erasing real foot contact");
     check(contacts[0].grounded && ragdoll.GetSupportLoads().fractions[0] == 0 &&
             ragdoll.GetSupportLoads().fractions[1] == 1 && ragdoll.GetSupportLoads().forces[0].y == 0 &&
             joints[0]->getDriveParams(PxArticulationAxis::eTWIST).stiffness == baseline.stiffness,
-        "A grounded foot preparing takeoff does not also receive a standing load target or ankle boost");
+        "An unloaded contact receives no standing load target or ankle boost");
     contacts[0].loadWeight = .25f;
     ragdoll.SetSupportContacts(contacts);
     check(ragdoll.UpdateDriveTargets(pose, 0, error) &&
@@ -120,6 +136,15 @@ void RunSupportAnkleDriveTests()
             std::abs(single.damping / baseline.damping - 1.5f) < 1e-5f &&
             ragdoll.GetSupportLoads().ankleDriveScales[1] == 1.0f,
         "A single supporting ankle receives full gain while the swing foot remains unboosted");
+    const float singleForce = ragdoll.GetSupportLoads().forces[0].y;
+    contacts[0].maximumLoadFraction = .4f;
+    ragdoll.SetSupportContacts(contacts);
+    check(ragdoll.UpdateDriveTargets(pose, 0, error) &&
+        std::abs(ragdoll.GetSupportLoads().forces[0].y / singleForce - .4f) < 1e-5f &&
+        ragdoll.GetSupportLoads().forces[1].isZero(),
+        "A missed landing leaves its share unsupported and creates no reaction at the airborne foot");
+    contacts[0].maximumLoadFraction = 1.0f;
+    ragdoll.SetSupportContacts(contacts);
     check(ragdoll.SetJointPdScale(.20f) && ragdoll.UpdateDriveTargets(pose, 0, error),
         "Apply the full-body PD scale to a loaded ankle");
     const PxArticulationDrive faded = joints[0]->getDriveParams(PxArticulationAxis::eTWIST);

@@ -32,10 +32,13 @@ namespace
         FootstepSettings settings;
         settings.startPredictionTime = .3f;
         settings.landingPredictionTime = .3f;
-        settings.stepDuration = .3f;
+        // 60Hz에서 정확히 16틱이며 실제 걸음 시한 범위 안에 든다.
+        settings.stepDuration = 16.0f / 60.0f;
+        settings.stanceScale = 1.0f;
         settings.liftHeightScale = .15f;
         // 기존 간격 보정의 회귀 검사는 새 COM 제한과 분리한다.
         settings.minimumStanceWidthRatio = .7f;
+        settings.crossingOffset = 0;
         settings.landingComClampEnabled = false;
         // 연속 하중 판정 검사는 기본 튜닝과 분리해 하중 기준과 확인 시간을 명시한다.
         settings.supportLoadRatio = .5f;
@@ -47,6 +50,7 @@ namespace
     {
         FootstepSettings settings;
         // COM 보정 자체의 검사는 기본 발 간격·교차 억제 튜닝과 분리한다.
+        settings.stanceScale = 1.0f;
         settings.minimumStanceWidthRatio = 0;
         settings.preventCrossing = false;
         return settings;
@@ -154,7 +158,7 @@ namespace
         input.feet[1].grounded = false;
         input.feet[1].position.z = .15f;
         Advance(planner, input, settings);
-        Advance(planner, input, settings, 9);
+        Advance(planner, input, settings, 8);
         const FootstepCommand halfway = planner.GetSnapshot().feet[1];
         Check(halfway.phase == FootstepPhase::Airborne && Near(halfway.motion.progress, .5f) &&
                 Near(halfway.motion.measuredProgress, .5f), "Time and measured progress are independent");
@@ -173,9 +177,9 @@ namespace
         Check(Near(planner.GetSnapshot().feet[1].target.position.z, locked.z) &&
                 planner.GetSnapshot().feet[1].IsInProgress(),
             "Time expiry preserves the locked goal and cannot fabricate a landing");
-        Advance(planner, input, settings, 100);
-        Check(Near(planner.GetSnapshot().feet[1].motion.landingLowering, settings.maximumLandingLowering) &&
-                planner.GetSnapshot().feet[1].motion.valid, "Extra lowering stays bounded while awaiting contact");
+        Advance(planner, input, settings, 12);
+        Check(planner.GetSnapshot().feet[1].motion.landingLowering > .03f &&
+                planner.GetSnapshot().feet[1].motion.valid, "A late foot searches below the original three-centimetre limit");
         input.feet[1].position = locked + PxVec3(.02f, 0, 0);
         input.feet[1].grounded = true;
         input.feet[0].grounded = false;
@@ -294,11 +298,11 @@ namespace
         Advance(planner, input, settings, 20);
         input.feet[0].grounded = true;
         input.feet[1].grounded = true;
+        input.hull = Standing().hull;
+        input.zone = FootSupportZone::Inside;
         Advance(planner, input, settings);
         Check(planner.GetSnapshot().feet[0].justLanded && !planner.GetSnapshot().feet[1].IsInProgress(),
             "Landing alone cannot release the next requested command");
-        input.hull = Standing().hull;
-        input.zone = FootSupportZone::Inside;
         input.feet[0].normalImpulse = input.bodyWeight * .6f * input.fixedDeltaTime;
         Advance(planner, input, settings, 3);
         Check(planner.GetSnapshot().feet[1].justStarted && planner.GetSnapshot().feet[0].phase == FootstepPhase::Landed &&
@@ -450,7 +454,7 @@ namespace
         }
     }
 
-    void TestLowestSoleFallHeight()
+    void TestSupportFallHeight()
     {
         FootstepSettings settings = TestSettings();
         for (size_t lower = 0; lower < 2; ++lower)
@@ -466,19 +470,21 @@ namespace
             input.feet[lower].position.y = 3.25f;
             input.feet[lower].grounded = false;
             input.feet[1 - lower].position.y = 3.625f;
-            input.pelvisY = input.feet[lower].position.y + input.standingPelvisHeight;
+            input.feet[1 - lower].contactPosition.y = input.feet[1 - lower].position.y;
+            const float supportY = input.feet[1 - lower].contactPosition.y;
+            input.pelvisY = supportY + input.standingPelvisHeight;
             input.com.z = .45f;
             input.zone = FootSupportZone::Outside;
             Advance(planner, input, settings, 30);
             Check(Near(state.pelvisHeightRatio, 1.0f) && !state.aborted,
-                "The lower sole can be either airborne foot and staying outside B does not cause a fall");
+                "Either airborne foot can hang below the real support without changing the measured pelvis height");
             input.com.z = 0;
             input.zone = FootSupportZone::Inside;
-            input.pelvisY = input.feet[lower].position.y + input.standingPelvisHeight * settings.fallHeightRatio;
+            input.pelvisY = supportY + input.standingPelvisHeight * settings.fallHeightRatio;
             input.pelvisY += .001f;
             Advance(planner, input, settings);
             Check(!state.HasLowPelvis() && !state.aborted, "A pelvis just above the threshold can keep stepping");
-            input.pelvisY = input.feet[lower].position.y + input.standingPelvisHeight * settings.fallHeightRatio;
+            input.pelvisY = supportY + input.standingPelvisHeight * settings.fallHeightRatio;
             Advance(planner, input, settings);
             Check(state.HasLowPelvis() && state.fallStepsRemaining == FootstepPlanner::MaximumFallSteps,
                 "Reaching the configured height triggers fall steps on that tick even inside A");
@@ -493,12 +499,127 @@ namespace
         FootstepInput input = Standing();
         input.pelvisY = .4f;
         input.feet[0].available = false;
+        input.feet[1].grounded = false;
         planner.Update(input, settings);
-        Check(!planner.GetSnapshot().HasLowPelvis(), "A missing sole cannot fabricate a height fall");
+        Check(!planner.GetSnapshot().HasLowPelvis(), "Without a real support contact there is no pelvis height measurement");
         input.feet[0].available = true;
         input.standingPelvisHeight = 0;
         Advance(planner, input, settings);
         Check(!planner.GetSnapshot().HasLowPelvis(), "A missing standing reference cannot fabricate a height fall");
+    }
+
+    void TestLandingSearch()
+    {
+        const FootstepSettings settings = TestSettings();
+        for (size_t moving = 0; moving < 2; ++moving)
+        {
+            for (unsigned scenario = 0; scenario < 4; ++scenario)
+            {
+                FootstepPlanner planner;
+                FootstepInput input = Standing();
+                input.requestedFoot = static_cast<int>(moving);
+                const size_t other = 1 - moving;
+                FootstepFootInput& swing = input.feet[moving];
+                const PxVec3 originalFoothold = swing.position;
+                const PxVec3 stance = input.feet[other].contactPosition;
+                input.com.x = stance.x + .25f * (swing.position.x - stance.x);
+                planner.Update(input, settings);
+                const FootstepSnapshot& state = planner.GetSnapshot();
+                const FootstepCommand& step = state.feet[moving];
+                Check(step.justStarted && Near(state.loadTransfer.loadLimits[moving], .5f),
+                    "A loaded foot still participates in COM sharing on the takeoff command");
+                swing.normalImpulse = .05f * input.bodyWeight * input.fixedDeltaTime;
+                Advance(planner, input, settings);
+                Check(Near(state.loadTransfer.loadLimits[moving], .05f),
+                    "Unloading the commanded foot tapers its support before liftoff");
+                swing.grounded = false;
+                swing.normalImpulse = 0;
+                input.feet[other].normalImpulse = input.bodyWeight * input.fixedDeltaTime;
+                Advance(planner, input, settings);
+                Check(Near(state.loadTransfer.loadLimits[moving], 0) && Near(state.loadTransfer.loadLimits[other], 1),
+                    "Normal flight keeps the available stance and gives the airborne foot no reaction");
+                Advance(planner, input, settings, 16);
+                const PxVec3 landing = step.target.position;
+                swing.reach.hip = PxVec3(landing.x, 1.0f, landing.z);
+                swing.reach.legLength = .73f;
+                swing.reach.ankleOffset = PxVec3(0, .07f, 0);
+                input.velocity = PxVec3(0);
+                input.com = stance + (landing - stance) * (scenario >= 2 ? 0.0f : .7f);
+                input.com.y = 1.4f;
+                if (scenario == 3)
+                {
+                    input.feet[other].normalImpulse *= .05f;
+                }
+                swing.grounded = scenario == 0;
+                swing.contactPosition = landing;
+                Advance(planner, input, settings, 9);
+                Check(!step.justLanded && state.landingCount == 0 && step.motion.landingLowering > .03f &&
+                    Near(step.motion.maximumLandingLowering, .20f) && Near(state.loadTransfer.loadLimits[moving], 0),
+                    "A missed or zero-impulse contact continues below the support plane within leg reach");
+                const float expectedLimit = scenario == 3 ? .05f : (scenario == 2 ? 1.0f : .3f);
+                Check(Near(state.loadTransfer.loadLimits[other], expectedLimit),
+                    "After the deadline the stance retains only the share it can support");
+                if (scenario == 0)
+                {
+                    swing.position = step.motion.position;
+                    swing.contactPosition = swing.position;
+                    swing.normalImpulse = input.bodyWeight * .07f * input.fixedDeltaTime;
+                    Advance(planner, input, settings);
+                    Check(step.justLanded && state.landingCount == 1 && swing.position.y < landing.y - .03f &&
+                        Near(state.loadTransfer.loadLimits[moving], .07f) && !state.aborted,
+                        "Load on a lower floor completes one real touchdown and begins a measured handoff");
+                }
+                else if (scenario == 1 || scenario == 3)
+                {
+                    Advance(planner, input, settings, 75);
+                    Check(state.aborted && state.reason == FootstepReason::MissedLanding && state.landingCount == 0,
+                        "An unreachable step releases support when the COM escapes or the remaining contact cannot carry weight");
+                    input.groundFall = true;
+                    input.rootReleased = true;
+                    Advance(planner, input, settings);
+                    Check(state.aborted && !state.IsInProgress() && state.abortCount == 1,
+                        "Entering GroundFall after a missed landing cannot re-arm the failed step");
+                }
+                else
+                {
+                    Advance(planner, input, settings, 65);
+                    Check(!state.aborted && step.returningToStance && step.target.position == originalFoothold &&
+                        state.landingCount == 0, "A loaded stance under the COM lets the free foot return to its last foothold");
+                    Advance(planner, input, settings, 96);
+                    input.feet[other].normalImpulse = 0;
+                    Advance(planner, input, settings);
+                    Check(!state.aborted && state.landingCount == 0,
+                        "A single unloaded sample at full reach cannot drop a balanced character");
+                    input.feet[other].normalImpulse = input.bodyWeight * input.fixedDeltaTime;
+                    swing.position = originalFoothold;
+                    swing.contactPosition = swing.position;
+                    swing.grounded = true;
+                    swing.normalImpulse = input.bodyWeight * .25f * input.fixedDeltaTime;
+                    Advance(planner, input, settings);
+                    Check(step.justLanded && state.landingCount == 1, "Only contact completes the return to the foothold");
+                }
+            }
+        }
+    }
+
+    void TestAirborneFootReturnsToStance()
+    {
+        FootstepSettings settings = TestSettings();
+        settings.maximumLandingLowering = .06f;
+        FootstepInput input = Standing();
+        const PxVec3 stanceTarget = input.feet[0].position + input.feet[1].stanceOffset - input.feet[0].stanceOffset;
+        input.feet[1].position += PxVec3(.1f, .15f, .1f);
+        input.feet[1].grounded = false;
+        FootstepPlanner planner;
+        planner.Update(input, settings);
+        const FootstepSnapshot& state = planner.GetSnapshot();
+        Advance(planner, input, settings, 16);
+        input.com.x = input.feet[0].position.x;
+        input.velocity = PxVec3(0);
+        Advance(planner, input, settings, 42);
+        Check(state.feet[1].returningToStance && (state.feet[1].target.position - stanceTarget).magnitude() < 1e-5f &&
+            !state.aborted && state.landingCount == 0,
+            "A missed step begun in midair seeks the standing footprint beside the loaded foot");
     }
 
     void TestGroundFallSteps()
@@ -725,6 +846,7 @@ namespace
         for (size_t side = 0; side < 2; ++side)
         {
             FootstepInput input = Standing();
+            input.fixedDeltaTime = MaximumFootstepDuration / 18.0f;
             input.requestedFoot = static_cast<int>(side);
             input.velocity.z = -1;
             FootstepFootInput& moving = input.feet[side];
@@ -732,8 +854,8 @@ namespace
             const float sign = side == 0 ? -1.0f : 1.0f;
             moving.corners = SoleRectangle(moving.position, .085f, .1f);
             support.corners = SoleRectangle(support.position, .09f, .1f);
-            moving.soleVelocity.x = -sign * 2.4f;
-            support.soleVelocity.x = sign * 2.4f;
+            moving.soleVelocity.x = -sign * .04f / input.fixedDeltaTime;
+            support.soleVelocity.x = sign * .04f / input.fixedDeltaTime;
             support.timeToReachLimit = MaximumFootstepDuration;
 
             FootstepPlanner planner;
@@ -1358,15 +1480,16 @@ namespace
             input.feet[1].timeToReachLimit = 0;
             planner.Update(input, settings);
             const FootstepCommand& step = planner.GetSnapshot().feet[1];
-            Check(step.justStarted && step.motion.hasSupportDeadline && Near(GetFootstepRemainingTime(step), .3f),
-                "A long support forecast caps the whole step at 0.3 seconds");
+            Check(step.justStarted && step.motion.hasSupportDeadline && Near(GetFootstepRemainingTime(step), MaximumFootstepDuration),
+                "A long support forecast caps the whole step at its maximum duration");
             Advance(planner, input, settings, rate / 20);
-            Check(step.phase == FootstepPhase::AwaitingTakeoff && Near(GetFootstepRemainingTime(step), .25f) &&
+            const float afterLift = MaximumFootstepDuration - .05f;
+            Check(step.phase == FootstepPhase::AwaitingTakeoff && Near(GetFootstepRemainingTime(step), afterLift) &&
                 step.motion.position.y > step.startPosition.y && step.motion.position.z > step.startPosition.z,
                 "Lifting and moving toward the target spend the same budget before contact breaks");
             input.feet[1].grounded = false;
             Advance(planner, input, settings);
-            Check(step.hasTakenOff && Near(GetFootstepRemainingTime(step), .25f - input.fixedDeltaTime),
+            Check(step.hasTakenOff && Near(GetFootstepRemainingTime(step), afterLift - input.fixedDeltaTime),
                 "Physical takeoff does not grant a fresh flight duration");
             const PxVec3 expectedNext = SampleFootstepPosition(step, input.fixedDeltaTime);
             const float shorterForecast = .15f;
@@ -1438,9 +1561,9 @@ namespace
         Advance(planner, input, settings, 2);
         const FootstepCommand& step = planner.GetSnapshot().feet[1];
         const PxVec3 lastLift = step.motion.position;
-        input.feet[0].timeToReachLimit = .3f;
+        input.feet[0].timeToReachLimit = MaximumFootstepDuration;
         Advance(planner, input, settings);
-        const float remainingBudget = .3f - 3.0f * input.fixedDeltaTime;
+        const float remainingBudget = MaximumFootstepDuration - 3.0f * input.fixedDeltaTime;
         Check(step.motion.hasSupportDeadline && Near(GetFootstepRemainingTime(step), remainingBudget) &&
             (step.motion.position - lastLift).magnitude() < 1e-6f,
             "A first usable support measurement during lift preserves the current foot pose");
@@ -1480,7 +1603,7 @@ namespace
             "A late physical takeoff starts its own flight clock at zero");
         Check((airborne.motion.position - waiting.motion.position).magnitude() < 1e-6f,
             "Takeoff carries the held lift goal into flight without a positional jump");
-        Advance(planner, input, settings, 9);
+        Advance(planner, input, settings, 8);
         Check(Near(planner.GetSnapshot().feet[1].motion.progress, .5f) &&
                 planner.GetSnapshot().feet[1].motion.position.y <= waiting.startPosition.y + waiting.motion.initialHeight + 1e-5f,
             "Flight progresses after takeoff and preserves the total lift-height bound");
@@ -1543,11 +1666,13 @@ void TestImpactWarmupPlanning()
 
 void TestFootstepFalls()
 {
-    TestLowestSoleFallHeight();
+    TestSupportFallHeight();
+    TestLandingSearch();
+    TestAirborneFootReturnsToStance();
     TestGroundFallSteps();
     TestGroundFallEntry();
     TestGroundFallInterruptions();
-    std::puts("PASS: lowest-sole fall height, directional GroundFall steps, light touchdowns and interruptions");
+    std::puts("PASS: loaded support height, directional GroundFall steps, light touchdowns and interruptions");
 }
 
 void TestFootstepPlanner()

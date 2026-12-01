@@ -1324,10 +1324,10 @@ namespace
                 state = u8"지지 중";
                 break;
             case PARS::RootSupportRelease::NoSupport:
-                state = u8"발 지지 없음으로 해제";
+                state = u8"발로 균형 유지 불가 · 골반 지지 해제";
                 break;
             case PARS::RootSupportRelease::LowPelvis:
-                state = u8"낮은 발바닥 기준 골반 높이 부족으로 해제";
+                state = u8"실제 지지면 기준 골반 높이 부족으로 해제";
                 break;
             case PARS::RootSupportRelease::ProjectileImpact:
                 state = u8"피격 후 몸통 기울기 증가로 해제";
@@ -1344,7 +1344,7 @@ namespace
             }
             if (std::isfinite(sample.footstep.pelvisHeightRatio))
             {
-                ImGui::Text(u8"골반과 낮은 발바닥 사이 높이 · Idle의 %.1f%%", sample.footstep.pelvisHeightRatio * 100);
+                ImGui::Text(u8"골반과 실제 지지면 사이 높이 · Idle의 %.1f%%", sample.footstep.pelvisHeightRatio * 100);
             }
             if (released != PARS::RootSupportRelease::None)
             {
@@ -1601,8 +1601,8 @@ namespace
             PARS::MinimumFootstepDuration, PARS::MaximumFootstepDuration, "%.2f");
         ImGui::DragFloat(u8"최소 들기 높이 (m)", &settings.minimumLiftHeight, .005f, .01f, .3f, "%.3f");
         ImGui::DragFloat(u8"착지 수평 목표 고정 진행률", &settings.landingLockProgress, .01f, .5f, 1.0f, "%.2f");
-        ImGui::DragFloat(u8"착지 추가 하강 속도 (m/s)", &settings.landingLoweringSpeed, .005f, 0.0f, .3f, "%.3f");
-        ImGui::DragFloat(u8"착지 최대 추가 하강 (m)", &settings.maximumLandingLowering, .005f, 0.0f, .1f, "%.3f");
+        ImGui::DragFloat(u8"착지 탐색 기본 속도 (m/s)", &settings.landingLoweringSpeed, .005f, 0.0f, 1.0f, "%.3f");
+        ImGui::DragFloat(u8"착지 탐색 깊이 (m, 0 = 다리 도달 한계)", &settings.maximumLandingLowering, .005f, 0.0f, 1.0f, "%.3f");
         ImGui::Text(u8"최고 높이 = min(max(시작 거리 x %.2f, %.2fm), 기준 종아리 길이)",
             settings.liftHeightScale, settings.minimumLiftHeight);
         ImGui::TextWrapped(u8"COM 제한은 다음 물리 스텝의 시작·착지 예측에 반영됩니다. 간격 설정은 잠기지 않은 착지 목표에, 이동 시간·들기·하강 설정은 새 명령부터 적용됩니다. 수평 목표를 고정한 뒤에도 실제 접촉을 확인해 종료합니다.");

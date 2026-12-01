@@ -315,8 +315,7 @@ namespace PARS
             // 하중 보상에는 실제 접지한 발과 그 지면을 전달한다.
             contacts[side].body = body != nodes.end() ? static_cast<int>(body - nodes.begin()) : -1;
             contacts[side].grounded = support.grounded;
-            // 접촉 측정은 유지하되 이륙 명령에 몸을 지탱할 하중 목표를 함께 부여하지 않는다.
-            contacts[side].loadWeight = support.hasMotionTarget ? 0.0f : 1.0f;
+            contacts[side].maximumLoadFraction = step.loadTransfer.loadLimits[side];
             contacts[side].position = foot.contact.support.GetPosition();
             contacts[side].normal = foot.contact.support.GetNormal();
             contacts[side].ankleDriveBoost = m_StandingSupportSettings.ankleDriveBoost;
@@ -543,7 +542,7 @@ namespace PARS
             {
                 m_RootSupportRelease = RootSupportRelease::Inactive;
             }
-            else if (balance.zone == FootSupportZone::Invalid)
+            else if (balance.zone == FootSupportZone::Invalid || sample.footstep.reason == FootstepReason::MissedLanding)
             {
                 m_RootSupportRelease = RootSupportRelease::NoSupport;
             }
