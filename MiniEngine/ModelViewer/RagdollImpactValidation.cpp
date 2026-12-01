@@ -2066,11 +2066,11 @@ namespace
         };
         const int halfFadeSteps = static_cast<int>(std::lround(2.5f / dt));
         const int quarterSecondSteps = static_cast<int>(std::lround(.25f / dt));
-        checkDyingPd(quarterSecondSteps, .96f, .50f);
-        checkDyingPd(quarterSecondSteps, .92f, 0.0f);
-        checkDyingPd(halfFadeSteps - 2 * quarterSecondSteps, .60f, 0.0f);
-        checkDyingPd(halfFadeSteps, .20f, 0.0f);
-        checkDyingPd(60, .20f, 0.0f);
+        checkDyingPd(quarterSecondSteps, .95f, .50f);
+        checkDyingPd(quarterSecondSteps, .90f, 0.0f);
+        checkDyingPd(halfFadeSteps - 2 * quarterSecondSteps, .50f, 0.0f);
+        checkDyingPd(halfFadeSteps, 0.0f, 0.0f);
+        checkDyingPd(60, 0.0f, 0.0f);
 
         check(test.Reset() && test.GetDummyHealth() == 100, "Reset restores full health");
         AnimInstance& animation = mesh.GetAnimInstance();

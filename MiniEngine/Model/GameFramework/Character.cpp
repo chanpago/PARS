@@ -95,7 +95,7 @@ namespace PARS
             constexpr double jointFadeDuration = 5.0;
             constexpr double pelvisFadeDuration = 0.5;
             constexpr double handReachDuration = 2.0;
-            constexpr float finalScale = .20f;
+            constexpr float finalScale = 0.0f;
             m_DyingElapsed = (std::min)(jointFadeDuration, m_DyingElapsed + deltaTime);
             const float jointRemaining = static_cast<float>(1.0 - m_DyingElapsed / jointFadeDuration);
             const float pelvisRemaining = static_cast<float>((std::max)(0.0, 1.0 - m_DyingElapsed / pelvisFadeDuration));
