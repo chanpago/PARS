@@ -1117,8 +1117,9 @@ bool RunCharacterBodyImpactValidation(RagdollImpactTest& test, PARS::World& worl
             float halfLength = 0;
             playerRagdoll.GetCharacterImpactCapsule(impactSettings.capsuleRadiusScale, capsulePose, radius,
                 halfLength, targetOffset, impactSettings.capsuleHeightScale);
+            std::vector<PxDebugTriangle> debugRegions;
             std::vector<PxDebugLine> debugLines;
-            test.BuildLines(debugLines);
+            test.BuildDebugOverlay(false, debugRegions, debugLines);
             size_t cyanLines = 0;
             for (const PxDebugLine& line : debugLines)
             {
@@ -1733,6 +1734,44 @@ namespace
             "Walk from the terrace onto the bridge deck using normal movement");
     }
 
+    void CheckPatrolDebugOverlay(RagdollImpactTest& test, bool landingPlanOnly,
+        const std::function<void(bool, const char*)>& check)
+    {
+        std::vector<PxDebugTriangle> regions;
+        std::vector<PxDebugLine> lines;
+        test.BuildDebugOverlay(landingPlanOnly, regions, lines);
+        const FootSoleDebug debug;
+        for (size_t index = 0; index < test.GetDummyCount(); ++index)
+        {
+            const SkeletalMeshComponent& mesh = test.GetDummy(index)->GetMesh();
+            std::vector<PxDebugTriangle> meshRegions;
+            std::vector<PxDebugLine> meshLines;
+            if (landingPlanOnly)
+            {
+                FootSoleDebug::BuildLandingPlanOverlay(mesh, meshRegions, meshLines);
+            }
+            else
+            {
+                debug.BuildLines(mesh, meshLines);
+                debug.BuildRegionTriangles(mesh, meshRegions);
+                debug.BuildLandingCandidateLines(mesh, meshLines);
+            }
+            const bool hasLines = !meshLines.empty() && std::search(lines.begin(), lines.end(), meshLines.begin(), meshLines.end(),
+                [](const PxDebugLine& a, const PxDebugLine& b) -> bool
+                {
+                    return a.pos0 == b.pos0 && a.pos1 == b.pos1 && a.color0 == b.color0 && a.color1 == b.color1;
+                }) != lines.end();
+            check(hasLines, landingPlanOnly ? "Every dummy has its own landing plan lines" : "Every dummy has its own full debug lines");
+            const bool hasRegions = meshRegions.empty() || std::search(regions.begin(), regions.end(), meshRegions.begin(), meshRegions.end(),
+                [](const PxDebugTriangle& a, const PxDebugTriangle& b) -> bool
+                {
+                    return a.pos0 == b.pos0 && a.pos1 == b.pos1 && a.pos2 == b.pos2 &&
+                        a.color0 == b.color0 && a.color1 == b.color1 && a.color2 == b.color2;
+                }) != regions.end();
+            check(hasRegions, "Every dummy has its own landing regions");
+        }
+    }
+
     void ValidateDummyPatrol(RagdollImpactTest& test, World& world, Character& player, std::ostream& report,
         const std::function<bool(PhysicsDemo::MapId)>& enterMap, const std::function<void(bool, const char*)>& check)
     {
@@ -1756,6 +1795,8 @@ namespace
         std::string error;
         check(source.SetSettings(capsule, error) && source.SetImpactImpulseSettings(impulse), "Use measured player capsule impulses");
         CheckPatrolBodyContact(test, player, true, tick, report, check);
+        CheckPatrolDebugOverlay(test, false, check);
+        CheckPatrolDebugOverlay(test, true, check);
         CheckPatrolBodyContact(test, player, false, tick, report, check);
         // 13kg은 역질량에서 복원한 값이 원래 float와 달라진다. 약한 접촉도 다음 틱까지 보존되는지 확인한다.
         capsule.collisionMass = 13.0f;
@@ -1767,6 +1808,7 @@ namespace
             const PhysicsDemo::MapId mapId = static_cast<PhysicsDemo::MapId>(map);
             const bool gatehouse = mapId == PhysicsDemo::MapId::Gatehouse;
             const size_t count = gatehouse ? 4 : 3;
+            test.SetFootCandidateDebugVisible(false);
             check(enterMap(mapId) && !test.IsPatrolEnabled() && test.GetDummyCount() == count,
                 "Each map opens with its own idle patrol group");
             std::vector<Vector3> start(count);
@@ -1776,15 +1818,21 @@ namespace
             PxBounds3 bridgeTravel = PxBounds3::empty();
             for (size_t index = 0; index < start.size(); ++index)
             {
-                start[index] = test.GetDummy(index)->GetActorLocation();
+                const Character& dummy = *test.GetDummy(index);
+                start[index] = dummy.GetActorLocation();
+                check(!dummy.GetMesh().IsFootCandidateDebugVisible(), "Both existing and newly spawned dummies inherit hidden foot states");
             }
+            test.SetFootCandidateDebugVisible(true);
             for (int frame = 0; frame < 60; ++frame)
             {
                 tick();
             }
+            CheckPatrolDebugOverlay(test, false, check);
+            CheckPatrolDebugOverlay(test, true, check);
             for (size_t index = 0; index < start.size(); ++index)
             {
                 const Character& dummy = *test.GetDummy(index);
+                check(dummy.GetMesh().IsFootCandidateDebugVisible(), "Foot state colors can be enabled for the entire group");
                 const AnimInstance& animation = dummy.GetMesh().GetAnimInstance();
                 Vector3 displacement = dummy.GetActorLocation() - start[index];
                 displacement.SetY(0);

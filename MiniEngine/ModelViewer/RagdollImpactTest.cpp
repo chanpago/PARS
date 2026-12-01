@@ -353,7 +353,7 @@ RagdollImpactTest::Dummy* RagdollImpactTest::SpawnDummy(const std::shared_ptr<co
     dummy->GetCharacterMovement().SetTickEnabled(false);
     dummy->GetCapsuleComponent().SetPhysicsEnabled(false);
     PARS::SkeletalMeshComponent& mesh = dummy->GetMesh();
-    mesh.SetFootCandidateDebugVisible(true);
+    mesh.SetFootCandidateDebugVisible(m_FootCandidateDebugVisible);
     mesh.SetArmDriveStrength(1.0f);
     if (!mesh.SetSkeletalMesh(model) || !mesh.SetAnimInstance(std::make_unique<LocomotionAnimInstance>(mesh)))
     {
@@ -1090,12 +1090,43 @@ void RagdollImpactTest::DrawContactOverlay(const ImVec2& sceneOrigin, const ImVe
     m_FootSoles.DrawContactOverlay(text, touching || predicted, sceneOrigin, sceneSize);
 }
 
-void RagdollImpactTest::BuildLines(std::vector<PxDebugLine>& lines)
+void RagdollImpactTest::SetFootCandidateDebugVisible(bool visible)
 {
-    BuildBodyImpactLines(lines);
-    if (PARS::Character* dummy = GetDummy())
+    m_FootCandidateDebugVisible = visible;
+    for (size_t index = 0; index < GetDummyCount(); ++index)
     {
-        m_FootSoles.BuildLines(dummy->GetMesh(), lines);
+        if (Character* dummy = GetDummy(index))
+        {
+            dummy->GetMesh().SetFootCandidateDebugVisible(visible);
+        }
+    }
+}
+
+void RagdollImpactTest::BuildDebugOverlay(bool landingPlanOnly, std::vector<PxDebugTriangle>& regions,
+    std::vector<PxDebugLine>& lines)
+{
+    if (!landingPlanOnly)
+    {
+        BuildBodyImpactLines(lines);
+    }
+    for (size_t index = 0; index < GetDummyCount(); ++index)
+    {
+        const Character* dummy = GetDummy(index);
+        if (!dummy)
+        {
+            continue;
+        }
+        const SkeletalMeshComponent& mesh = dummy->GetMesh();
+        if (landingPlanOnly)
+        {
+            FootSoleDebug::BuildLandingPlanOverlay(mesh, regions, lines);
+        }
+        else
+        {
+            m_FootSoles.BuildLines(mesh, lines);
+            m_FootSoles.BuildRegionTriangles(mesh, regions);
+            m_FootSoles.BuildLandingCandidateLines(mesh, lines);
+        }
     }
 }
 

@@ -59,7 +59,8 @@ public:
     void LoadBodyImpactSettings(PARS::Character& player, const std::string& path);
     bool LoadDummySupportSettings(const std::string& path);
     bool SaveDummySupportSettings();
-    void BuildLines(std::vector<physx::PxDebugLine>& lines);
+    void BuildDebugOverlay(bool landingPlanOnly, std::vector<physx::PxDebugTriangle>& regions,
+        std::vector<physx::PxDebugLine>& lines);
 
 private:
     Dummy* SpawnDummy(const std::shared_ptr<const Model>& model, const PARS::AnimInstance& motionSource);
@@ -74,6 +75,11 @@ private:
     bool FireAt(const PARS::Character& player, Math::Vector3 target, bool aimed = false);
 
 public:
+    void SetFootCandidateDebugVisible(bool visible);
+    bool IsFootCandidateDebugVisible() const
+    {
+        return m_FootCandidateDebugVisible;
+    }
     void SetContactCheckEnabled(bool enabled);
     bool IsContactCheckEnabled() const
     {
@@ -157,6 +163,7 @@ private:
     bool m_EditingCapsuleImpact = false;
     bool m_AutomaticSupport = true;
     bool m_BodyImpactCapsuleVisible = true;
+    bool m_FootCandidateDebugVisible = true;
     bool m_ContactCheckEnabled = false;
     bool m_PatrolEnabled = false;
 };

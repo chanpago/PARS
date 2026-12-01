@@ -2146,7 +2146,7 @@ void ModelViewer::DrawCharacterAnimationTab()
                 }
                 ImGui::EndTabItem();
             }
-            PARS::Character* dummy = m_ImpactTest ? m_ImpactTest->GetDummy() : nullptr;
+            const PARS::Character* dummy = m_ImpactTest ? m_ImpactTest->GetDummy() : nullptr;
             if (dummy && ImGui::BeginTabItem(u8"더미"))
             {
                 m_DummyFootSoles.DrawLandingCandidateToggle();
@@ -2157,11 +2157,10 @@ void ModelViewer::DrawCharacterAnimationTab()
                 }
                 if (!showingComparison)
                 {
-                    PARS::SkeletalMeshComponent& mesh = dummy->GetMesh();
-                    if (ImGui::Button(mesh.IsFootCandidateDebugVisible() ? u8"발 상태 표시 끄기###DummyFootStateToggle" :
+                    if (ImGui::Button(m_ImpactTest->IsFootCandidateDebugVisible() ? u8"발 상태 표시 끄기###DummyFootStateToggle" :
                         u8"발 상태 표시 켜기###DummyFootStateToggle"))
                     {
-                        mesh.SetFootCandidateDebugVisible(!mesh.IsFootCandidateDebugVisible());
+                        m_ImpactTest->SetFootCandidateDebugVisible(!m_ImpactTest->IsFootCandidateDebugVisible());
                     }
                     ImGui::SameLine();
                     if (ImGui::Button(m_DummyFootSoles.IsVisible() ? u8"발 디버그 끄기###DummyFootDebugToggle" :
@@ -2169,9 +2168,9 @@ void ModelViewer::DrawCharacterAnimationTab()
                     {
                         m_DummyFootSoles.SetVisible(!m_DummyFootSoles.IsVisible());
                     }
-                    if (mesh.IsFootCandidateDebugVisible())
+                    if (m_ImpactTest->IsFootCandidateDebugVisible())
                     {
-                        DrawFootStates(mesh);
+                        DrawFootStates(dummy->GetMesh());
                     }
                 }
                 ImGui::EndTabItem();
@@ -2720,30 +2719,17 @@ void ModelViewer::RenderScene(void)
         }
         std::vector<physx::PxDebugTriangle> regions;
         std::vector<physx::PxDebugLine> lines;
-        const PARS::Character* dummy = m_ImpactTest ? m_ImpactTest->GetDummy() : nullptr;
-        const PARS::Character* player = GetPreviewCharacter();
-        if (m_ShowLandingPlanOnly)
+        if (m_ImpactTest)
         {
-            for (const PARS::Character* character : {dummy, player})
-            {
-                if (character)
-                {
-                    FootSoleDebug::BuildLandingPlanOverlay(character->GetMesh(), regions, lines);
-                }
-            }
+            m_ImpactTest->BuildDebugOverlay(m_ShowLandingPlanOnly, regions, lines);
         }
-        else
+        if (const PARS::Character* player = GetPreviewCharacter())
         {
-            if (m_ImpactTest)
+            if (m_ShowLandingPlanOnly)
             {
-                m_ImpactTest->BuildLines(lines);
+                FootSoleDebug::BuildLandingPlanOverlay(player->GetMesh(), regions, lines);
             }
-            if (dummy)
-            {
-                m_DummyFootSoles.BuildRegionTriangles(dummy->GetMesh(), regions);
-                m_DummyFootSoles.BuildLandingCandidateLines(dummy->GetMesh(), lines);
-            }
-            if (player)
+            else
             {
                 m_PlayerFootSoles.BuildLines(player->GetMesh(), lines);
                 m_PlayerFootSoles.BuildLandingCandidateLines(player->GetMesh(), lines);
