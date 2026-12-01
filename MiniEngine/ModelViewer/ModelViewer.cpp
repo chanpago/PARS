@@ -1310,6 +1310,7 @@ PreviewAnimInstance* ModelViewer::GetPreviewAnimation() const
 
 void ModelViewer::RenderModels(Renderer::MeshSorter& sorter)
 {
+    const PARS::Actor* hiddenActor = nullptr;
 #if defined(_M_X64)
     if (m_Comparison && m_Comparison->IsShowingScene())
     {
@@ -1319,9 +1320,10 @@ void ModelViewer::RenderModels(Renderer::MeshSorter& sorter)
     if (m_PhysicsDemo)
     {
         m_PhysicsDemo->RenderScenery(sorter);
+        hiddenActor = m_ShowLandingPlanOnly ? GetPreviewCharacter() : nullptr;
     }
 #endif
-    Renderer::AddWorldMeshes(m_World, sorter);
+    Renderer::AddWorldMeshes(m_World, sorter, hiddenActor);
     m_ModelInst.Render(sorter);
 }
 
@@ -2318,7 +2320,7 @@ void ModelViewer::DrawSettingsPanel()
                 {
                     m_ShowLandingPlanOnly = !m_ShowLandingPlanOnly;
                 }
-                ImGui::SetItemTooltip(u8"노란 십자는 현재 COM, 청록색 원은 발딛기 시작 판단에 쓰는 예측 COM입니다.");
+                ImGui::SetItemTooltip(u8"이 보기에서는 플레이어를 숨깁니다.\n노란 십자는 현재 COM, 청록색 원은 발딛기 시작 판단에 쓰는 예측 COM입니다.");
                 if (m_ImpactTest)
                 {
                     bool patrol = m_ImpactTest->IsPatrolEnabled();

@@ -47,11 +47,14 @@ namespace Renderer
         });
     }
 
-    void AddWorldMeshes(PARS::World& world, MeshSorter& sorter)
+    void AddWorldMeshes(PARS::World& world, MeshSorter& sorter, const PARS::Actor* hiddenActor)
     {
-        ForEachMesh(world, [&](PARS::SkeletalMeshComponent& mesh) -> void
+        ForEachMesh(world, [&sorter, hiddenActor](PARS::SkeletalMeshComponent& mesh) -> void
+        {
+            if (&mesh.GetOwner() != hiddenActor)
             {
-            mesh.Render(sorter);
+                mesh.Render(sorter);
+            }
         });
     }
 }
