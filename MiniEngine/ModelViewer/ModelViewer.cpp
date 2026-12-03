@@ -268,7 +268,7 @@ namespace
     void DrawMapShortcut(const char* key, const char* action)
     {
         ImGui::TextColored(ImVec4(.45f, .75f, .9f, 1.0f), "%s", key);
-        ImGui::SameLine(ImGui::GetStyle().WindowPadding.x + ImGui::CalcTextSize(u8"좌클릭").x + ImGui::GetStyle().ItemSpacing.x);
+        ImGui::SameLine(ImGui::GetStyle().WindowPadding.x + ImGui::CalcTextSize(u8"우클릭 유지").x + ImGui::GetStyle().ItemSpacing.x);
         ImGui::TextUnformatted(action);
     }
 
@@ -2573,9 +2573,14 @@ void ModelViewer::DrawMapOverlays()
         const PARS::PlayerController* player = GetPlayerController();
         if (player)
         {
-            if (m_ImpactTest && player->IsInputEnabled())
+            if (player->IsInputEnabled())
             {
-                DrawMapShortcut("R", m_IsAiming ? u8"조준점으로 발사" : u8"더미를 향해 발사");
+                DrawMapShortcut(u8"우클릭 유지", m_ViewportMouseCaptured ? u8"조준" : u8"뷰포트 좌클릭 후 조준");
+                if (m_ImpactTest)
+                {
+                    DrawMapShortcut(m_IsAiming ? u8"좌클릭 / R" : "R",
+                        m_IsAiming ? u8"조준점으로 발사" : u8"더미를 향해 발사");
+                }
             }
             DrawMapShortcut("Tab", m_FreeCamera ? u8"캐릭터 조작으로 전환" : u8"자유 카메라로 전환");
         }
