@@ -32,66 +32,6 @@ namespace
         }
     }
 
-    void TestGroundFrictionImpulse()
-    {
-        PhysicsWorld world;
-        Check(world.Initialize(false), "Initialize ground friction scene");
-        const PxVec3 floorCenter(7, -.2f, -5);
-        PxRigidStatic* floor = world.CreateStaticBox(PxTransform(floorCenter), PxVec3(4, .2f, 4), "Floor");
-        Check(floor != nullptr, "Create friction test floor");
-        PxScene& scene = *floor->getScene();
-        PxArticulationReducedCoordinate* articulation = scene.getPhysics().createArticulationReducedCoordinate();
-        Check(articulation != nullptr, "Create sliding foot articulation");
-        PxArticulationLink* foot = articulation->createLink(nullptr, PxTransform(floorCenter + PxVec3(0, .25f, 0)));
-        PxMaterial* material = scene.getPhysics().createMaterial(.6f, .5f, .1f);
-        Check(foot && material && PxRigidActorExt::createExclusiveShape(*foot, PxBoxGeometry(.15f, .05f, .10f), *material),
-            "Attach articulated foot shape");
-        material->release();
-        Check(PxRigidBodyExt::setMassAndUpdateInertia(*foot, 10.0f), "Set articulated foot mass");
-        foot->setLinearDamping(0);
-        foot->setAngularDamping(0);
-        scene.addArticulation(*articulation);
-        for (unsigned tick = 0; tick < 20; ++tick)
-        {
-            world.Step();
-        }
-        PhysicsGroundContact contact;
-        for (const float direction : {-1.0f, 1.0f})
-        {
-            const PxVec3 velocity(direction * 1.5f, 0, direction * .75f);
-            articulation->setRootLinearVelocity(velocity);
-            articulation->setRootAngularVelocity(PxVec3(0));
-            articulation->updateKinematic(PxArticulationKinematicFlag::eVELOCITY);
-            world.Step();
-            Check(world.GetGroundContact(*foot, contact) && contact.normalImpulse > 0, "Find loaded foot after sliding");
-            const PxVec3 momentumChange = (foot->getLinearVelocity() - velocity) * foot->getMass();
-            const PxVec3 horizontalImpulse(momentumChange.x, 0, momentumChange.z);
-            Check(horizontalImpulse.dot(velocity) < -.01f && (contact.friction.linear - horizontalImpulse).magnitude() < .005f,
-                "Reported ground friction matches the articulated foot momentum change in both horizontal directions");
-        }
-        // 평지에서는 마찰만 수직축 회전을 감속하므로 발의 각운동량 변화와 직접 비교할 수 있다.
-        const PxVec3 spin(0, 4, 0);
-        articulation->setRootLinearVelocity(PxVec3(0));
-        articulation->setRootAngularVelocity(spin);
-        articulation->updateKinematic(PxArticulationKinematicFlag::eVELOCITY);
-        const PxTransform massPose = foot->getGlobalPose() * foot->getCMassLocalPose();
-        const PxVec3 inertia = foot->getMassSpaceInertiaTensor();
-        const PxVec3 initialMomentum = massPose.q.rotate(inertia.multiply(massPose.q.rotateInv(spin)));
-        world.Step();
-        Check(world.GetGroundContact(*foot, contact) && contact.normalImpulse > 0, "Find loaded foot after spinning");
-        const PxQuat massRotation = (foot->getGlobalPose() * foot->getCMassLocalPose()).q;
-        const PxVec3 finalMomentum = massRotation.rotate(inertia.multiply(massRotation.rotateInv(foot->getAngularVelocity())));
-        const float yawImpulse = finalMomentum.y - initialMomentum.y;
-        const PxVec3 reportedMoment = contact.friction.angular + (contact.position - massPose.p).cross(contact.friction.linear);
-        Check(yawImpulse < -.003f && std::abs(reportedMoment.y - yawImpulse) < .002f,
-            "Ground friction anchor moments match the change in foot angular momentum about its mass center");
-        world.ResetClock();
-        world.GetGroundContact(*foot, contact);
-        Check(contact.friction.linear.isZero() && contact.friction.angular.isZero(), "A clock reset clears measured friction");
-        articulation->release();
-        Check(world.GetErrorCount() == 0, "Ground friction reporting has no PhysX errors");
-    }
-
     void TestFootProjectionRaycast()
     {
         PhysicsWorld world;
@@ -1174,7 +1114,6 @@ int main(int argc, char** argv)
     }
     if (argc == 2 && std::strcmp(argv[1], "--horizontal-balance-only") == 0)
     {
-        TestGroundFrictionImpulse();
         TestHorizontalBalance();
         return 0;
     }
@@ -1212,7 +1151,6 @@ int main(int argc, char** argv)
         return 0;
     }
     TestFootProjectionRaycast();
-    TestGroundFrictionImpulse();
     TestApproachingImpact();
     TestSharedImpactContact(false);
     TestSharedImpactContact(true);

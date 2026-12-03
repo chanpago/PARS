@@ -4,7 +4,6 @@
 #include "CharacterCollisionRole.h"
 #include "PhysicsMaterial.h"
 #include "ImpactImpulseSettings.h"
-#include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -46,20 +45,12 @@ public:
     float normalImpulse = 0;
 };
 
-struct PhysicsGroundFrictionImpulse
-{
-public:
-    physx::PxVec3 linear{0};
-    physx::PxVec3 angular{0};
-};
-
 // 마지막으로 완료한 물리 스텝의 실제 지면 접촉이다. 레이 히트와 구분한다.
 struct PhysicsGroundContact
 {
 public:
     physx::PxVec3 position{0};
     physx::PxVec3 normal{0};
-    PhysicsGroundFrictionImpulse friction; // 각충격량의 기준점은 position이다.
     uint32_t pointCount = 0;
     // 완료한 물리 스텝의 법선 충격량 합이며 접촉 판정 기준은 바꾸지 않는다.
     float normalImpulse = 0;
@@ -120,9 +111,6 @@ private:
     struct ContactPair
     {
     public:
-        void ReadGroundFriction(const physx::PxContactPair& pair);
-
-    public:
         const physx::PxActor* actors[2]{};
         const physx::PxShape* shapes[2]{};
         std::vector<physx::PxContactPairPoint> points;
@@ -130,7 +118,6 @@ private:
         uint64_t clockRevision = 0;
         uint64_t firstImpulseStep = 0;
         uint64_t impactContactId = 0;
-        std::array<PhysicsGroundFrictionImpulse, 2> groundFriction; // 각 액터가 받은 충격량. 모멘트는 첫 접촉점 기준이다.
         physx::PxVec3 capsuleVelocity{0};
         physx::PxVec3 capsuleApproachVelocity{0};
         float capsuleTorqueMultiplier = 0;

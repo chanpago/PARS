@@ -317,10 +317,6 @@ namespace PARS
             contacts[side].grounded = support.grounded;
             contacts[side].maximumLoadFraction = step.loadTransfer.loadLimits[side];
             contacts[side].measuredStanceForce = step.loadTransfer.measuredStanceForces[side];
-            // 마찰 충격량도 수직 하중과 같은 완료 물리 틱의 평균 힘과 모멘트로 변환한다.
-            const float fixedDeltaTime = static_cast<float>(PhysicsWorld::FixedDeltaTime);
-            contacts[side].measuredFrictionForce = foot.contact.frictionImpulse / fixedDeltaTime;
-            contacts[side].measuredFrictionTorque = foot.contact.frictionAngularImpulse / fixedDeltaTime;
             contacts[side].position = foot.contact.support.GetPosition();
             contacts[side].normal = foot.contact.support.GetNormal();
             contacts[side].ankleDriveBoost = m_StandingSupportSettings.ankleDriveBoost;

@@ -137,44 +137,16 @@ void RunSupportAnkleDriveTests()
             ragdoll.GetSupportLoads().ankleDriveScales[1] == 1.0f,
         "A single supporting ankle receives full gain while the swing foot remains unboosted");
     const float singleForce = ragdoll.GetSupportLoads().forces[0].y;
-    const PxVec3 measuredFriction(-10.0f, 0, 4.0f);
-    contacts[0].measuredFrictionForce = measuredFriction;
     for (const float measuredForce : {0.0f, 80.0f, 100.0f, 1.2f * singleForce})
     {
         contacts[0].measuredStanceForce = measuredForce;
         ragdoll.SetSupportContacts(contacts);
-        const PxVec3 expected = measuredForce > 0.0f ? PxVec3(0, measuredForce, 0) + measuredFriction : PxVec3(0);
         check(ragdoll.UpdateDriveTargets(pose, 0, error) &&
-            (ragdoll.GetSupportLoads().forces[0] - expected).magnitude() < 1e-4f &&
+            std::abs(ragdoll.GetSupportLoads().forces[0].y - measuredForce) < 1e-4f &&
             ragdoll.GetSupportLoads().forces[1].isZero() &&
             joints[0]->getDriveParams(PxArticulationAxis::eTWIST).stiffness == single.stiffness,
-            "Single support combines normal and friction forces without changing ankle stiffness");
+            "Single support uses the measured vertical force without changing ankle stiffness");
     }
-    // 수직력을 같은 작용선에 두고 마찰 작용점만 옮겼을 때의 토크와 등가 모멘트를 비교한다.
-    PxArticulationCache* forceCache = articulation->createCache();
-    check(forceCache != nullptr, "Create the support torque comparison cache");
-    articulation->copyInternalStateToCache(*forceCache, PxArticulationCacheFlag::eFORCE);
-    const std::vector<float> initialTorques(forceCache->jointForce, forceCache->jointForce + articulation->getDofs());
-    const PxVec3 offset(0, .05f, 0);
-    contacts[0].position += offset;
-    ragdoll.SetSupportContacts(contacts);
-    check(ragdoll.UpdateDriveTargets(pose, 0, error), "Apply friction at an offset contact");
-    articulation->copyInternalStateToCache(*forceCache, PxArticulationCacheFlag::eFORCE);
-    const std::vector<float> offsetTorques(forceCache->jointForce, forceCache->jointForce + articulation->getDofs());
-    contacts[0].position -= offset;
-    contacts[0].measuredFrictionTorque = offset.cross(measuredFriction);
-    ragdoll.SetSupportContacts(contacts);
-    check(ragdoll.UpdateDriveTargets(pose, 0, error), "Apply the equivalent measured friction moment");
-    articulation->copyInternalStateToCache(*forceCache, PxArticulationCacheFlag::eFORCE);
-    float maximumTorqueChange = 0;
-    for (size_t dof = 0; dof < offsetTorques.size(); ++dof)
-    {
-        maximumTorqueChange = PxMax(maximumTorqueChange, std::abs(offsetTorques[dof] - initialTorques[dof]));
-        check(std::abs(forceCache->jointForce[dof] - offsetTorques[dof]) < 1e-4f,
-            "Friction anchor moment reaches the same Jacobian joint torques as the offset force");
-    }
-    check(maximumTorqueChange > 1e-3f, "Moving the friction force changes at least one joint torque");
-    forceCache->release();
     contacts[0].grounded = false;
     ragdoll.SetSupportContacts(contacts);
     check(ragdoll.UpdateDriveTargets(pose, 0, error) && ragdoll.GetSupportLoads().forces[0].isZero() &&
@@ -184,7 +156,6 @@ void RunSupportAnkleDriveTests()
     ragdoll.SetSupportContacts(contacts);
     check(ragdoll.UpdateDriveTargets(pose, 0, error) &&
         std::abs(ragdoll.GetSupportLoads().forces[0].y / singleForce - .4f) < 1e-5f &&
-        std::abs(ragdoll.GetSupportLoads().forces[0].x - measuredFriction.x * (.4f / 1.2f)) < 1e-4f &&
         ragdoll.GetSupportLoads().forces[1].isZero(),
         "A missed landing leaves its share unsupported and creates no reaction at the airborne foot");
     contacts[0].maximumLoadFraction = 1.0f;

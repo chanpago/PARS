@@ -338,8 +338,6 @@ void PARS::FootSupport::UpdateContacts(const Ragdoll& ragdoll, const PhysicsWorl
         current.normal = ground.normal;
         current.pointCount = ground.pointCount;
         current.normalImpulse = ground.normalImpulse;
-        current.frictionImpulse = ground.friction.linear;
-        current.frictionAngularImpulse = ground.friction.angular;
 
 
         // 실제 접촉과 이륙·착지 이력은 유지하고, 기존 지지 상태에만 유예를 적용한다.

@@ -49,8 +49,6 @@ namespace PARS
         // 접촉 위치와 접촉면 법선
         physx::PxVec3 position{0};
         physx::PxVec3 normal{0};
-        physx::PxVec3 frictionImpulse{0};
-        physx::PxVec3 frictionAngularImpulse{0}; // 발 접촉 위치 기준 마찰 각충격량
         uint32_t pointCount = 0; // 접촉점 개수
         float normalImpulse = 0; // 법선 방향 충격량
         bool hasSample = false;  // 접촉 판정에 사용할 샘플이 있는지
