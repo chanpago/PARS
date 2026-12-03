@@ -878,8 +878,8 @@ namespace PARS
         for (size_t side = 0; side < m_SupportContacts.size(); ++side)
         {
             const RagdollSupportContact& contact = m_SupportContacts[side];
-            if (m_FootDrivenSupport && contact.grounded && m_SupportLoads.forces[side].y > 0 &&
-                contact.ankleDriveBoost > 0 && std::isfinite(contact.ankleDriveBlendTime) && contact.ankleDriveBlendTime > 0)
+            if (m_FootDrivenSupport && contact.grounded && m_SupportLoads.ankleDriveScales[side] > 1.0f &&
+                std::isfinite(contact.ankleDriveBlendTime) && contact.ankleDriveBlendTime > 0)
             {
                 const float blend = deltaTime > 0 ? deltaTime / (contact.ankleDriveBlendTime + deltaTime) : 0;
                 m_SupportLoads.ankleDriveScales[side] = previousAnkleScales[side] + blend *

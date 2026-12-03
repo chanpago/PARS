@@ -137,6 +137,21 @@ void RunSupportAnkleDriveTests()
             ragdoll.GetSupportLoads().ankleDriveScales[1] == 1.0f,
         "A single supporting ankle receives full gain while the swing foot remains unboosted");
     const float singleForce = ragdoll.GetSupportLoads().forces[0].y;
+    for (const float measuredForce : {0.0f, 80.0f, 100.0f, 1.2f * singleForce})
+    {
+        contacts[0].measuredStanceForce = measuredForce;
+        ragdoll.SetSupportContacts(contacts);
+        check(ragdoll.UpdateDriveTargets(pose, 0, error) &&
+            std::abs(ragdoll.GetSupportLoads().forces[0].y - measuredForce) < 1e-4f &&
+            ragdoll.GetSupportLoads().forces[1].isZero() &&
+            joints[0]->getDriveParams(PxArticulationAxis::eTWIST).stiffness == single.stiffness,
+            "Single support uses the measured vertical force without changing ankle stiffness");
+    }
+    contacts[0].grounded = false;
+    ragdoll.SetSupportContacts(contacts);
+    check(ragdoll.UpdateDriveTargets(pose, 0, error) && ragdoll.GetSupportLoads().forces[0].isZero() &&
+        ragdoll.GetSupportLoads().forces[1].isZero(), "Loss of both contacts immediately clears support forces");
+    contacts[0].grounded = true;
     contacts[0].maximumLoadFraction = .4f;
     ragdoll.SetSupportContacts(contacts);
     check(ragdoll.UpdateDriveTargets(pose, 0, error) &&
@@ -144,6 +159,7 @@ void RunSupportAnkleDriveTests()
         ragdoll.GetSupportLoads().forces[1].isZero(),
         "A missed landing leaves its share unsupported and creates no reaction at the airborne foot");
     contacts[0].maximumLoadFraction = 1.0f;
+    contacts[0].measuredStanceForce = -1.0f;
     ragdoll.SetSupportContacts(contacts);
     check(ragdoll.SetJointPdScale(.20f) && ragdoll.UpdateDriveTargets(pose, 0, error),
         "Apply the full-body PD scale to a loaded ankle");
@@ -159,6 +175,7 @@ void RunSupportAnkleDriveTests()
         "Zero boost restores the original drive coefficient");
     contacts[0].ankleDriveBoost = .5f;
     contacts[0].ankleDriveBlendTime = .08f;
+    contacts[0].measuredStanceForce = 0.0f;
     ragdoll.SetSupportContacts(contacts);
     check(ragdoll.UpdateDriveTargets(pose, 0, error) && ragdoll.GetSupportLoads().ankleDriveScales[0] == 1.0f,
         "A zero-time settings update does not advance gain blending");

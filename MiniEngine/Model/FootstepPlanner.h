@@ -273,6 +273,7 @@ namespace PARS
     public:
         std::array<float, 2> loadRatios{};
         std::array<float, 2> loadLimits{{1.0f, 1.0f}};
+        std::array<float, 2> measuredStanceForces{{-1.0f, -1.0f}}; // 단독 지지발의 실측 수직력(N). 음수면 기존 하중 분담을 쓴다.
         std::array<float, 2> confirmationTimes{};
         bool required = false;
         bool ready = false;

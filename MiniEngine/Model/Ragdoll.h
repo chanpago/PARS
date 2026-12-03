@@ -76,6 +76,7 @@ namespace PARS
         physx::PxVec3 normal{0, 1, 0};
         float loadWeight = 1.0f; // 실제 접촉 여부와 별개로 이 발에 배정할 목표 하중의 가중치
         float maximumLoadFraction = 1.0f; // 현재 착지·하중 인계에서 이 발에 허용할 전신 체중 비율
+        float measuredStanceForce = -1.0f; // 단독 지지 관절 보상에 쓸 실측 수직력(N). 음수면 예정 하중을 쓴다.
         float ankleDriveBoost = 0;
         float ankleDriveBlendTime = .08f;
         std::array<int, 3> swingNodes{{-1, -1, -1}};

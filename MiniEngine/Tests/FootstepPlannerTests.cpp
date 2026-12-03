@@ -526,7 +526,8 @@ namespace
                 planner.Update(input, settings);
                 const FootstepSnapshot& state = planner.GetSnapshot();
                 const FootstepCommand& step = state.feet[moving];
-                Check(step.justStarted && Near(state.loadTransfer.loadLimits[moving], .5f),
+                Check(step.justStarted && Near(state.loadTransfer.loadLimits[moving], .5f) &&
+                    state.loadTransfer.measuredStanceForces[other] < 0,
                     "A loaded foot still participates in COM sharing on the takeoff command");
                 swing.normalImpulse = .05f * input.bodyWeight * input.fixedDeltaTime;
                 Advance(planner, input, settings);
@@ -534,11 +535,17 @@ namespace
                     "Unloading the commanded foot tapers its support before liftoff");
                 swing.grounded = false;
                 swing.normalImpulse = 0;
+                input.feet[other].normalImpulse = .8f * input.bodyWeight * input.fixedDeltaTime;
+                Advance(planner, input, settings);
+                Check(Near(state.loadTransfer.loadLimits[moving], 0) && Near(state.loadTransfer.loadLimits[other], 1) &&
+                    state.loadTransfer.measuredStanceForces[moving] < 0 &&
+                    Near(state.loadTransfer.measuredStanceForces[other] / input.bodyWeight, .8f),
+                    "Liftoff uses the measured stance force for torque compensation while keeping the stance load limit");
                 input.feet[other].normalImpulse = input.bodyWeight * input.fixedDeltaTime;
                 Advance(planner, input, settings);
-                Check(Near(state.loadTransfer.loadLimits[moving], 0) && Near(state.loadTransfer.loadLimits[other], 1),
-                    "Normal flight keeps the available stance and gives the airborne foot no reaction");
-                Advance(planner, input, settings, 16);
+                Check(Near(state.loadTransfer.measuredStanceForces[other] / input.bodyWeight, 1.0f),
+                    "The next contact sample restores full measured support during the same swing");
+                Advance(planner, input, settings, 15);
                 const PxVec3 landing = step.target.position;
                 swing.reach.hip = PxVec3(landing.x, 1.0f, landing.z);
                 swing.reach.legLength = .73f;
@@ -557,7 +564,7 @@ namespace
                     Near(step.motion.maximumLandingLowering, .20f) && Near(state.loadTransfer.loadLimits[moving], 0),
                     "A missed or zero-impulse contact continues below the support plane within leg reach");
                 const float expectedLimit = scenario == 3 ? .05f : (scenario == 2 ? 1.0f : .3f);
-                Check(Near(state.loadTransfer.loadLimits[other], expectedLimit),
+                Check(Near(state.loadTransfer.loadLimits[other], expectedLimit) && state.loadTransfer.measuredStanceForces[other] < 0,
                     "After the deadline the stance retains only the share it can support");
                 if (scenario == 0)
                 {
@@ -616,7 +623,16 @@ namespace
         Advance(planner, input, settings, 16);
         input.com.x = input.feet[0].position.x;
         input.velocity = PxVec3(0);
-        Advance(planner, input, settings, 42);
+        for (unsigned tick = 0; tick < 42; ++tick)
+        {
+            const bool wasReturning = state.feet[1].returningToStance;
+            Advance(planner, input, settings);
+            if (!wasReturning && state.feet[1].returningToStance)
+            {
+                Check(Near(state.loadTransfer.measuredStanceForces[0] / input.bodyWeight, .5f),
+                    "The first tick of a returning swing already uses the measured stance load");
+            }
+        }
         Check(state.feet[1].returningToStance && (state.feet[1].target.position - stanceTarget).magnitude() < 1e-5f &&
             !state.aborted && state.landingCount == 0,
             "A missed step begun in midair seeks the standing footprint beside the loaded foot");
