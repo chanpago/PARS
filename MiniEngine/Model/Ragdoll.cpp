@@ -247,6 +247,7 @@ namespace PARS
         m_PelvisHeightSupportScale = 1.0f;
         m_PelvisRotationSupportScale = 1.0f;
         m_JointPdScale = 1.0f;
+        m_KneeFlexionStiffnessEnabled = true;
         m_FootDrivenSupport = false;
         m_SupportContacts = {};
         m_SupportLoads = {};
@@ -309,6 +310,7 @@ namespace PARS
         std::swap(m_PelvisHeightSupportScale, other.m_PelvisHeightSupportScale);
         std::swap(m_PelvisRotationSupportScale, other.m_PelvisRotationSupportScale);
         std::swap(m_JointPdScale, other.m_JointPdScale);
+        std::swap(m_KneeFlexionStiffnessEnabled, other.m_KneeFlexionStiffnessEnabled);
         std::swap(m_ArmDriveStrength, other.m_ArmDriveStrength);
         std::swap(m_ArmDriveOverride, other.m_ArmDriveOverride);
         std::swap(m_ArmDriveScales, other.m_ArmDriveScales);

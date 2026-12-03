@@ -490,6 +490,7 @@ namespace PARS
             }
             m_Standby->SetQueryOwner(m_QueryOwner, m_QueryOwnerIsCharacter);
             m_Standby->SetCollisionEnabled(m_CollisionEnabled);
+            m_Standby->SetKneeFlexionStiffnessEnabled(m_KneeFlexionStiffnessEnabled);
             m_Standby->SetJointPdScale(m_JointPdScale);
             m_Standby->SetPelvisHeightSupportScale(m_PelvisHeightSupportScale);
             m_Standby->SetPelvisRotationSupportScale(m_PelvisRotationSupportScale);
@@ -520,6 +521,7 @@ namespace PARS
         }
         candidate.SetQueryOwner(m_QueryOwner, m_QueryOwnerIsCharacter);
         candidate.SetCollisionEnabled(m_CollisionEnabled);
+        candidate.SetKneeFlexionStiffnessEnabled(m_KneeFlexionStiffnessEnabled);
         candidate.SetJointPdScale(m_JointPdScale);
         candidate.SetPelvisHeightSupportScale(m_PelvisHeightSupportScale);
         candidate.SetPelvisRotationSupportScale(m_PelvisRotationSupportScale);
@@ -896,6 +898,7 @@ namespace PARS
             const PhysicsJointMotion motions[] = {data.twist, data.swingY, data.swingZ};
             const float strength = GetJointDriveStrength(i);
             const float woundStrength = GetWoundStrength(i);
+            const bool releaseKneeFlexion = IsKneeFlexionReleased(data);
             const float legSupportScale = m_PelvisHeightSupportScale < 1.0f && compensate && IsLowerBodyBone(data.childBone) ?
                 m_PelvisHeightSupportScale : 1.0f;
             float ankleDriveScale = 1.0f;
@@ -962,6 +965,11 @@ namespace PARS
                     const float effectiveInertia = inertias[6 + dof];
                     stiffness = PxMax(stiffness, 6.0f * effectiveInertia * inverseTime * inverseTime);
                     damping = PxMax(damping, 4.0f * effectiveInertia * inverseTime);
+                }
+                // 무릎 굽힘축은 착지 보정 뒤에 강성만 풀어 각속도 감쇠를 유지한다.
+                if (releaseKneeFlexion && AngularAxes[axis] == PxArticulationAxis::eTWIST)
+                {
+                    stiffness = 0.0f;
                 }
                 // 자세 추종에는 착지 보정까지 반영한 뒤 별도의 관절 PD 배율을 적용한다.
                 const PxArticulationDrive motor(stiffness * m_JointPdScale, damping * m_JointPdScale,

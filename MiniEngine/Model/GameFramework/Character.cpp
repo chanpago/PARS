@@ -12,6 +12,7 @@ namespace PARS
             m_DyingElapsed = 0.0;
             m_Mesh->SetImpactHandReachEnabled(true);
             Ragdoll& ragdoll = m_Mesh->GetRagdoll();
+            ragdoll.SetKneeFlexionStiffnessEnabled(state != CharacterLifeState::Dying);
             ragdoll.SetJointPdScale(1.0f);
             ragdoll.SetPelvisHeightSupportScale(1.0f);
             ragdoll.SetPelvisRotationSupportScale(1.0f);

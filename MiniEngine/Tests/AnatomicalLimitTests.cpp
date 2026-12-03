@@ -13,6 +13,60 @@ namespace
     void Check(bool value, const char* message)
     { if (!value) { std::fprintf(stderr, "FAIL: %s\n", message); std::exit(1); } }
 
+    void CheckD6KneeFlexion(PhysicsWorld& physics, PhysicsAsset& pair, const std::vector<Matrix4>& bones, bool useSlerp)
+    {
+        using namespace physx;
+        PhysicsConstraint& knee = pair.constraints.front();
+        knee.useSlerpDrive = useSlerp;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            PhysicsAngularDrive& drive = knee.drives[axis];
+            drive.useAcceleration = false;
+            drive.stiffness = 100.0f + 10.0f * axis;
+            drive.damping = 10.0f + axis;
+        }
+        std::string error;
+        Ragdoll runtime;
+        Check(runtime.Create(physics, pair, {knee.parentBone, knee.childBone}, bones, Vector3(kZero), error) &&
+            !runtime.UsesArticulation(), "Activate the two-body D6 knee");
+        runtime.SetDrivesEnabled(true);
+        PxTransform shin(PxIdentity);
+        PxRaycastHit hit;
+        PxConstraint* constraint = nullptr;
+        Check(runtime.GetBodyPose(knee.childBone, shin) &&
+            physics.Raycast(shin.p + PxVec3(0, 0, 1), PxVec3(0, 0, -2), hit) &&
+            hit.actor->getConstraints(&constraint, 1) == 1, "Locate the simulated D6 knee");
+        PxU32 type = 0;
+        PxJoint* joint = static_cast<PxJoint*>(constraint->getExternalReference(type));
+        Check(type == PxConstraintExtIDs::eJOINT && joint && joint->is<PxD6Joint>(), "Inspect the native knee drive");
+        PxD6Joint& d6 = *joint->is<PxD6Joint>();
+        const PxVec3 targetVelocity(.3f, -.2f, .1f);
+        d6.setDriveVelocity(PxVec3(0), targetVelocity, false);
+        runtime.SetKneeFlexionStiffnessEnabled(false);
+        Check(runtime.SetJointPdScale(.6f), "Apply the dying joint gain");
+        const PxD6JointDrive bend = d6.getDrive(PxD6Drive::eTWIST);
+        Check(d6.getAngularDriveConfig() == PxD6AngularDriveConfig::eSWING_TWIST && bend.stiffness == 0.0f &&
+            std::abs(bend.damping - 6.0f) < 1e-4f, "Released D6 knee keeps its scaled flexion damping");
+        PxVec3 linear;
+        PxVec3 angular;
+        d6.getDriveVelocity(linear, angular);
+        Check(angular == (useSlerp ? -targetVelocity : targetVelocity), "The current velocity target keeps its physical direction");
+        const PxD6Drive::Enum swings[] = {PxD6Drive::eSWING1, PxD6Drive::eSWING2};
+        for (int axis = 0; axis < 2; ++axis)
+        {
+            const PhysicsAngularDrive& source = knee.drives[useSlerp ? 0 : axis + 1];
+            const PxD6JointDrive swing = d6.getDrive(swings[axis]);
+            Check(std::abs(swing.stiffness - .6f * source.stiffness) < 1e-4f &&
+                std::abs(swing.damping - .6f * source.damping) < 1e-4f, "D6 knee retains the lateral gains of its original mode");
+        }
+        runtime.SetKneeFlexionStiffnessEnabled(true);
+        const PxD6AngularDriveConfig::Enum originalMode = useSlerp ? PxD6AngularDriveConfig::eSLERP : PxD6AngularDriveConfig::eSWING_TWIST;
+        const PxD6JointDrive restored = d6.getDrive(useSlerp ? PxD6Drive::eSLERP : PxD6Drive::eTWIST);
+        d6.getDriveVelocity(linear, angular);
+        Check(d6.getAngularDriveConfig() == originalMode && std::abs(restored.stiffness - 60.0f) < 1e-4f && angular == targetVelocity,
+            "Restoring a D6 knee restores the original angular drive mode and flexion stiffness");
+    }
+
     struct Fixture
     {
     public:
@@ -156,6 +210,18 @@ void RunAnatomicalLimitTests()
 
     PhysicsWorld physics;
     Check(physics.Initialize(false), "Initialize anatomical limit tests");
+    for (const char* side : {"Left", "Right"})
+    {
+        const std::string thigh = std::string(side) + "UpLeg";
+        const std::string shin = std::string(side) + "Leg";
+        const int joint = asset.FindConstraint(thigh, shin);
+        Check(joint >= 0, "Find the knee in the generated asset");
+        PhysicsAsset pair;
+        pair.bodies = {asset.bodies[asset.FindBody(thigh)], asset.bodies[asset.FindBody(shin)]};
+        pair.constraints = {asset.constraints[joint]};
+        CheckD6KneeFlexion(physics, pair, {world[rig.Find(thigh)], world[rig.Find(shin)]}, shin == "LeftLeg");
+    }
+    std::puts("PASS: dying knees release flexion stiffness and preserve damping, lateral gains and velocity in both D6 modes");
     const Vector3 left(kXUnitVector), up(kYUnitVector), forward(kZUnitVector);
     for (float side : {1.0f, -1.0f})
     {

@@ -168,6 +168,30 @@ namespace PARS
         return strength * scale * impactScale;
     }
 
+    bool Ragdoll::IsKneeFlexionReleased(const PhysicsConstraint& joint) const
+    {
+        if (m_KneeFlexionStiffnessEnabled)
+        {
+            return false;
+        }
+        const std::string child = LowerBoneName(joint.childBone);
+        return (child == "leftleg" && LowerBoneName(joint.parentBone) == "leftupleg") ||
+            (child == "rightleg" && LowerBoneName(joint.parentBone) == "rightupleg");
+    }
+
+    void Ragdoll::SetKneeFlexionStiffnessEnabled(bool enabled)
+    {
+        if (m_KneeFlexionStiffnessEnabled == enabled)
+        {
+            return;
+        }
+        m_KneeFlexionStiffnessEnabled = enabled;
+        if (m_DrivesEnabled)
+        {
+            SetDrivesEnabled(true);
+        }
+    }
+
     bool Ragdoll::SetJointPdScale(float scale)
     {
         if (!std::isfinite(scale) || scale < 0.0f || scale > 1.0f)
@@ -342,15 +366,28 @@ namespace PARS
                 passiveViscosity = GetPassiveArmViscosity(child, pivot);
                 m_Joints[i]->setDriveVelocity(PxVec3(0), PxVec3(0), false);
             }
-            m_Joints[i]->setAngularDriveConfig(data.useSlerpDrive ? PxD6AngularDriveConfig::eSLERP : PxD6AngularDriveConfig::eSWING_TWIST);
-            for (int axis = 0; axis < (data.useSlerpDrive ? 1 : 3); ++axis)
+            // SLERP는 세 축의 강성을 공유하므로 무릎 굽힘만 풀 때 같은 원본 게인을 축별로 적용한다.
+            const bool releaseKneeFlexion = !m_Articulation && m_DrivesEnabled && IsKneeFlexionReleased(data);
+            const bool useSlerp = data.useSlerpDrive && !releaseKneeFlexion;
+            const PxD6AngularDriveConfig::Enum mode = useSlerp ? PxD6AngularDriveConfig::eSLERP : PxD6AngularDriveConfig::eSWING_TWIST;
+            if (!m_Articulation && m_Joints[i]->getAngularDriveConfig() != mode)
             {
-                const PhysicsAngularDrive& drive = data.drives[axis];
+                // 두 모드의 상대 각속도 부호가 반대이므로 이미 설정한 속도 목표도 함께 변환한다.
+                PxVec3 linear;
+                PxVec3 angular;
+                m_Joints[i]->getDriveVelocity(linear, angular);
+                m_Joints[i]->setDriveVelocity(linear, -angular, false);
+            }
+            m_Joints[i]->setAngularDriveConfig(mode);
+            for (int axis = 0; axis < (useSlerp ? 1 : 3); ++axis)
+            {
+                const PhysicsAngularDrive& drive = data.drives[data.useSlerpDrive ? 0 : axis];
                 const bool on = !m_Articulation && m_DrivesEnabled && strength > 0 && Enabled(drive, motions[axis]);
                 PxD6JointDrive motor;
                 if (on)
                 {
-                    const float stiffness = drive.GetStiffness() * strength * m_JointPdScale;
+                    const float stiffness = releaseKneeFlexion && axes[axis] == PxD6Drive::eTWIST ?
+                        0.0f : drive.GetStiffness() * strength * m_JointPdScale;
                     const float damping = drive.GetDamping() * std::sqrt(strength) * m_JointPdScale;
                     motor = PxD6JointDrive(stiffness, damping, drive.maxTorque * strength * m_JointPdScale, drive.useAcceleration);
                 }
@@ -359,7 +396,7 @@ namespace PARS
                     // D6에서는 강성과 목표 각속도를 0으로 두어 상대 회전에 대한 점성 저항만 만든다.
                     motor = PxD6JointDrive(0.0f, passiveViscosity, PX_MAX_F32);
                 }
-                m_Joints[i]->setDrive(data.useSlerpDrive ? PxD6Drive::eSLERP : axes[axis], motor);
+                m_Joints[i]->setDrive(useSlerp ? PxD6Drive::eSLERP : axes[axis], motor);
             }
         }
 #endif
@@ -643,7 +680,7 @@ namespace PARS
 
                 // 이 SDK의 SWING_TWIST 제약 행은 부모 속도에서 자식 속도를 뺀 값을 사용한다.
                 // SLERP는 자식 속도에서 부모 속도를 뺀 값을 사용한다(ExtD6JointSolverPrep 참고).
-                if (!m_Articulation && !data.useSlerpDrive)
+                if (!m_Articulation && m_Joints[i]->getAngularDriveConfig() == PxD6AngularDriveConfig::eSWING_TWIST)
                 {
                     angular = -angular;
                 }

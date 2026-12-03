@@ -50,6 +50,7 @@ namespace PARS
             return false;
         }
         candidate.SetQueryOwner(&GetOwner(), dynamic_cast<const Character*>(&GetOwner()) != nullptr);
+        candidate.SetKneeFlexionStiffnessEnabled(!IsOwnerDying());
         candidate.SetArmDriveStrength(m_ArmDriveStrength);
         return true;
     }
