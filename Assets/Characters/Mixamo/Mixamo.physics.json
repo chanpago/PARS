@@ -1581,7 +1581,7 @@
         ]
       },
       "swingY": "limited",
-      "swingYLimit": 1.4486232995986938,
+      "swingYLimit": 1.2217304706573486,
       "swingZ": "limited",
       "swingZMax": 0.6544390916824341,
       "swingZMin": -0.6544390916824341,
@@ -1649,7 +1649,7 @@
       "swingZMax": 0.0872664600610733,
       "swingZMin": -0.0872664600610733,
       "twist": "limited",
-      "twistMax": 3.1398472785949707,
+      "twistMax": 2.7925267219543457,
       "twistMin": -0.01745329238474369
     },
     {
@@ -1770,7 +1770,7 @@
         ]
       },
       "swingY": "limited",
-      "swingYLimit": 1.4486232995986938,
+      "swingYLimit": 1.2217304706573486,
       "swingZ": "limited",
       "swingZMax": 0.6544390916824341,
       "swingZMin": -0.6544390916824341,
@@ -1838,7 +1838,7 @@
       "swingZMax": 0.0872664600610733,
       "swingZMin": -0.0872664600610733,
       "twist": "limited",
-      "twistMax": 3.1398472785949707,
+      "twistMax": 2.7925267219543457,
       "twistMin": -0.01745329238474369
     },
     {
