@@ -28,10 +28,8 @@ private:
     public:
         physx::PxRigidDynamic* body;
         uint64_t expiresAtStep;
-        uint64_t flightSampleStep;
         float radius;
         float length;
-        physx::PxVec3 lastFlightVelocity;
         ImpactProjectileType type;
         bool hitProcessed = false;
     };

@@ -2087,7 +2087,7 @@ namespace
             report << "flight_direction=" << direction.x << " " << direction.y << " " << direction.z << std::endl;
             return Vector3(direction.x, direction.y, direction.z);
         };
-        const std::function<void(Vector3)> checkEntryImpulse = [&](Vector3 expected) -> void
+        const std::function<void()> checkNoAddedImpulse = [&]() -> void
         {
             // 아티큘레이션에서는 솔버가 다음 접촉을 풀기 전 입력 단계만으로 전신 운동량 변화를 읽을 수 있다.
             if (!ragdoll.UsesArticulation())
@@ -2104,7 +2104,7 @@ namespace
             const Vector3 impulse = (after - before) * mass;
             report << "dying_impulse_ns=" << static_cast<float>(impulse.GetX()) << " " << static_cast<float>(impulse.GetY())
                 << " " << static_cast<float>(impulse.GetZ()) << std::endl;
-            check(static_cast<float>(Length(impulse - expected)) < .01f, "Apply the expected horizontal dying impulse with zero vertical momentum change");
+            check(static_cast<float>(Length(impulse)) < .01f, "The dummy receives no additional whole-body impulse during physics input");
         };
 
         tick(20);
@@ -2145,7 +2145,7 @@ namespace
         check(blocked, "A nearby wall blocks the arrow before it spawns");
         fireAtBody(thigh);
         expectArrow(thigh, 75);
-        checkEntryImpulse(Vector3(kZero));
+        checkNoAddedImpulse();
         world.Tick(4.0f * dt);
         tick(12);
         check(test.GetDummyHealth() == 75, "A lodged arrow and batched steps do not repeat the damage");
@@ -2155,7 +2155,7 @@ namespace
         fireAtBody(head);
         const Vector3 headDirection = expectArrow(head, 0);
         check(static_cast<float>(headDirection.GetY()) < -.99999f, "The lethal arrow travels straight down at the head");
-        checkEntryImpulse(Vector3(kZero));
+        checkNoAddedImpulse();
         check(dummy.GetLifeState() == CharacterLifeState::Dying && ragdoll.GetJointPdScale() == 1.0f &&
             ragdoll.GetPelvisHeightSupportScale() == 1.0f && ragdoll.GetPelvisRotationSupportScale() == 1.0f,
             "The lethal hit starts the dying fades at full strength");
@@ -2205,10 +2205,9 @@ namespace
         check(animation.PlayAnimation(fall.clipIndex, false) && mesh.IsFollowingFallingAnimation(),
             "The living dummy can follow a registered fall clip before the lethal hit");
         fireAtBody(chest);
-        Vector3 chestDirection = expectArrow(chest, 0);
-        chestDirection.SetY(0.0f);
-        checkEntryImpulse(Normalize(chestDirection) * 30.0f);
-        checkEntryImpulse(Vector3(kZero));
+        const Vector3 chestDirection = expectArrow(chest, 0);
+        check(std::abs(static_cast<float>(chestDirection.GetY())) < .01f, "The lethal arrow reaches the chest horizontally");
+        checkNoAddedImpulse();
         tick(1);
         check(animation.GetCurrentAnimationIndex() == UINT32_MAX && !animation.IsPlaying() && mesh.IsActiveRagdoll(),
             "A lethal hit hands an existing fall clip over to the physical pose");
@@ -2217,16 +2216,14 @@ namespace
         mesh.SetAutomaticRagdoll(false);
         tick(20);
         fire(bodyCenter(head), Normalize(Vector3(1, 1, 1)));
-        Vector3 kinematicHitDirection = expectArrow(head, 0);
+        const Vector3 kinematicHitDirection = expectArrow(head, 0);
         const float verticalDirection = static_cast<float>(kinematicHitDirection.GetY());
         check(verticalDirection < -.5f && verticalDirection > -.7f, "The lethal arrow hits the kinematic dummy at a downward angle");
         check(!ragdoll.IsSimulating(), "Record the lethal hit before switching to simulation");
         dummy.ApplyPhysicsInputs(dt);
         dummy.FixedTick(dt);
         check(mesh.IsActiveRagdoll(), "Dying activates the kinematic receiver");
-        kinematicHitDirection.SetY(0.0f);
-        checkEntryImpulse(Normalize(kinematicHitDirection) * 30.0f);
-        checkEntryImpulse(Vector3(kZero));
+        checkNoAddedImpulse();
 
         check(test.Reset() && test.SetProjectileSettings(ImpactProjectileType::Sphere, arrow), "Prepare a sphere control");
         tick(20);

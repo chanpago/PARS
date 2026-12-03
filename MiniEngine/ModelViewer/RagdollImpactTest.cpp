@@ -29,8 +29,6 @@ namespace
     constexpr float MaximumArrowRadius = .05f;
     constexpr float MinimumArrowLength = .15f;
     constexpr float MaximumArrowLength = 1.5f;
-    constexpr float LethalProjectileImpulseNs = 30.0f;
-    constexpr float MinimumHorizontalSpeedFraction = 0.01f;
 
     // 일반 씬 쿼리에서 빠지는 키네마틱 본도 조준과 발사 여유 거리 검사에 같은 형상으로 포함한다.
     void VisitKinematicDummyShapes(const RagdollImpactTest& test, const Character& shooter,
@@ -182,24 +180,6 @@ public:
         Character::FixedTick(deltaTime);
     }
 
-    void ApplyPhysicsInputs(float deltaTime) override
-    {
-        if (!m_PendingDyingImpulse.isZero())
-        {
-            // 키네마틱 상태에서 맞아도 고정 틱의 래그돌 전환이 끝난 뒤 전신에 한 번 적용한다.
-            Ragdoll& ragdoll = GetMesh().GetRagdoll();
-            Vector3 center(kZero);
-            float mass = 0.0f;
-            if (ragdoll.IsSimulating() && ragdoll.GetCenterOfMass(center, mass))
-            {
-                const PxVec3 deltaVelocity = m_PendingDyingImpulse / mass;
-                ragdoll.AddVelocity(Vector3(deltaVelocity.x, deltaVelocity.y, deltaVelocity.z));
-                m_PendingDyingImpulse = PxVec3(0);
-            }
-        }
-        Character::ApplyPhysicsInputs(deltaTime);
-    }
-
     void Tick(float deltaTime) override
     {
         // 마지막으로 완료된 물리 스텝의 피격도 같은 프레임의 체력 표시에 반영한다.
@@ -212,7 +192,6 @@ public:
         m_Health = MaximumDummyHealth;
         m_LastHitBone.clear();
         m_LastDamage = 0;
-        m_PendingDyingImpulse = PxVec3(0);
         SetLifeState(CharacterLifeState::Alive);
     }
 
@@ -252,16 +231,6 @@ private:
                 continue;
             }
             const PhysicsProjectileAttachment* hit = physics->GetProjectileAttachment(*shot.body);
-            // CCD 부착 자세는 표면 법선을 쓸 수 있어 비행 중의 월드 속도를 물리 스텝마다 한 번 보관한다.
-            if (!hit && shot.flightSampleStep != physics->GetStepCount())
-            {
-                const PxVec3 velocity = shot.body->getLinearVelocity();
-                if (velocity.isFinite() && velocity.magnitudeSquared() > 1e-8f)
-                {
-                    shot.lastFlightVelocity = velocity;
-                }
-                shot.flightSampleStep = physics->GetStepCount();
-            }
             if (!hit || hit->targetOwner != this)
             {
                 continue;
@@ -276,15 +245,6 @@ private:
                 m_LastDamage = body.arrowDamage;
                 if (m_Health == 0 && GetLifeState() == CharacterLifeState::Alive)
                 {
-                    const PxVec3& velocity = shot.lastFlightVelocity;
-                    const PxVec3 horizontalVelocity(velocity.x, 0.0f, velocity.z);
-                    // 거의 수직으로 맞은 경우 미세한 수평 속도가 전신 충격량으로 증폭되는 것을 막는다.
-                    const float minHorizontalSpeedSquared = velocity.magnitudeSquared() *
-                        (MinimumHorizontalSpeedFraction * MinimumHorizontalSpeedFraction);
-                    if (horizontalVelocity.magnitudeSquared() > minHorizontalSpeedSquared)
-                    {
-                        m_PendingDyingImpulse = horizontalVelocity.getNormalized() * LethalProjectileImpulseNs;
-                    }
                     SetLifeState(CharacterLifeState::Dying);
                     LocomotionAnimInstance& animation = static_cast<LocomotionAnimInstance&>(GetMesh().GetAnimInstance());
                     if (animation.IsLocomotionEnabled())
@@ -327,7 +287,6 @@ private:
     size_t m_TargetWaypoint = 0;
     int m_Health = MaximumDummyHealth;
     int m_LastDamage = 0;
-    PxVec3 m_PendingDyingImpulse{0};
 };
 
 RagdollImpactTest::~RagdollImpactTest()
@@ -946,15 +905,13 @@ bool RagdollImpactTest::FireAt(const Character& player, Vector3 target, bool aim
     {
         projectile->setRigidBodyFlag(PxRigidBodyFlag::eENABLE_SPECULATIVE_CCD, true);
     }
-    const PxVec3 launchVelocity = heading * settings.speed;
-    projectile->setLinearVelocity(launchVelocity);
+    projectile->setLinearVelocity(heading * settings.speed);
     if (m_Shots.size() >= 12)
     {
         m_Shots.front().body->release();
         m_Shots.erase(m_Shots.begin());
     }
-    const uint64_t step = physics->GetStepCount();
-    m_Shots.push_back({projectile, step + 600, step, settings.radius, arrow ? settings.length : 0.0f, launchVelocity, m_ProjectileType});
+    m_Shots.push_back({projectile, physics->GetStepCount() + 600, settings.radius, arrow ? settings.length : 0.0f, m_ProjectileType});
     m_HipsReference = dummy->GetMesh().GetRagdoll().GetPosition();
     m_MaxHipsDisplacement = 0;
     m_Message.clear();
