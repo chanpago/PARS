@@ -265,6 +265,15 @@ namespace
     }
 
 #if defined(_M_X64)
+    constexpr ImGuiKey kMapDebugShortcut = ImGuiKey_F2;
+
+    void DrawMapShortcut(const char* key, const char* action)
+    {
+        ImGui::TextColored(ImVec4(.45f, .75f, .9f, 1.0f), "%s", key);
+        ImGui::SameLine(ImGui::GetStyle().WindowPadding.x + ImGui::CalcTextSize(u8"우클릭 유지").x + ImGui::GetStyle().ItemSpacing.x);
+        ImGui::TextUnformatted(action);
+    }
+
     bool IsAutomatedViewerRun()
     {
         const wchar_t* const reportOptions[] =
@@ -348,17 +357,28 @@ public:
             }
         }
 #endif
+        if (!ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        {
+            return false;
+        }
+        if (m_ViewportMouseCaptured)
+        {
+            ReleaseViewportMouse();
+            return false;
+        }
         // 미리보기에 포커스가 있으면 Escape를 미리보기에서 처리한다(기즈모 드래그 취소).
-        return !(m_MeshViewer && m_MeshViewer->WantsInput()) && GameCore::IGameApp::IsDone();
+        return !ImGui::GetIO().WantCaptureKeyboard && !(m_MeshViewer && m_MeshViewer->WantsInput());
     }
 
 private:
     void LoadAnimationPreview(bool forceRebuild);
     void SelectPreview(uint32_t index);
     void ResetPreviewCamera();
-    void UpdateCharacterInput(float deltaTime, bool sceneMouse);
+    void UpdateCharacterInput(float deltaTime, bool mouseLook);
     void UpdateFollowCamera(float deltaTime = 0);
     void UpdateSceneViewport();
+    bool UpdateViewportMouse();
+    void ReleaseViewportMouse();
     void SetFreeCamera(bool freeCamera);
     void RenderModels(Renderer::MeshSorter& sorter);
     void DrawSettingsPanel();
@@ -369,9 +389,10 @@ private:
 #if defined(_M_X64)
     bool EnterMap(PhysicsDemo::MapId map);
     void DrawMapSelection();
+    void DrawMapOverlays();
     bool ResetMapCharacter(bool resetAnimation = false);
     void LoadFootDebugDisplaySettings(const std::wstring& path);
-    void SaveFootDebugDisplaySettings();
+    bool SaveFootDebugDisplaySettings();
 #endif
 
 public:
@@ -382,7 +403,7 @@ public:
 #if defined(_M_X64)
     bool IsEngineOverlayVisible() const override
     {
-        return !m_ShowLandingPlanOnly || m_MapSelectionVisible || (m_Comparison && m_Comparison->IsShowingScene());
+        return m_MapDebugVisible && (!m_ShowLandingPlanOnly || m_MapSelectionVisible || (m_Comparison && m_Comparison->IsShowingScene()));
     }
 #endif
 
@@ -390,6 +411,10 @@ private:
     void SetPlayerFootDebugVisible(bool visible);
 #if defined(_M_X64)
     FootDebugDisplaySettings GetFootDebugDisplaySettings() const;
+    bool IsLandingPlanOnlyViewActive() const
+    {
+        return m_MapDebugVisible && m_ShowLandingPlanOnly;
+    }
 #endif
     bool HasSettingsPanel() const;
     PARS::PlayerController* GetPlayerController() const
@@ -442,6 +467,7 @@ private:
 #endif
     bool m_FreeCamera = false;
     bool m_SettingsPanelVisible = true;
+    bool m_ViewportMouseCaptured = false;
     bool m_IsAiming = false;
     bool m_PreviewMode = false;
     bool m_PreviewReady = false;
@@ -452,6 +478,7 @@ private:
 #if defined(_M_X64)
     FootDebugDisplaySettings m_FootDebugSettings;
     bool m_ContactOverlayVisible = false;
+    bool m_MapDebugVisible = true;
     bool m_ShowLandingPlanOnly = false;
     bool m_WasComparing = false;
     bool m_PreComparisonFreeCamera = false;
@@ -1252,10 +1279,10 @@ void ModelViewer::LoadAnimationPreview(bool forceRebuild)
         }
         else
         {
-            m_ImpactTest->LoadDummySupportSettings(
-                m_DefaultPAPath.substr(0, impactDirectory + 1) + "DummySupport.settings.json");
+            m_ImpactTest->LoadDummySupportSettings(root + L"DummySupport.settings.json");
         }
     }
+    m_PlayerFootSoles.LoadProjectionSettings(root + L"PlayerSupport.settings.json", mesh);
     LoadFootDebugDisplaySettings(root + L"FootDebug.settings.json");
 #else
     SetPlayerFootDebugVisible(m_PlayerFootDebugVisible);
@@ -1350,10 +1377,10 @@ FootDebugDisplaySettings ModelViewer::GetFootDebugDisplaySettings() const
     return settings;
 }
 
-void ModelViewer::SaveFootDebugDisplaySettings()
+bool ModelViewer::SaveFootDebugDisplaySettings()
 {
     m_FootDebugSettings = GetFootDebugDisplaySettings();
-    m_FootDebugSettings.Save(m_FootDebugSettingsPath, m_FootDebugSettingsMessage);
+    return m_FootDebugSettings.Save(m_FootDebugSettingsPath, m_FootDebugSettingsMessage);
 }
 #endif
 
@@ -1383,7 +1410,7 @@ void ModelViewer::RenderModels(Renderer::MeshSorter& sorter)
     if (m_PhysicsDemo)
     {
         m_PhysicsDemo->RenderScenery(sorter);
-        hiddenActor = m_ShowLandingPlanOnly ? GetPreviewCharacter() : nullptr;
+        hiddenActor = IsLandingPlanOnlyViewActive() ? GetPreviewCharacter() : nullptr;
     }
 #endif
     Renderer::AddWorldMeshes(m_World, sorter, hiddenActor);
@@ -1461,7 +1488,7 @@ void ModelViewer::SetFreeCamera(bool freeCamera)
     }
 }
 
-void ModelViewer::UpdateCharacterInput(float deltaTime, bool sceneMouse)
+void ModelViewer::UpdateCharacterInput(float deltaTime, bool mouseLook)
 {
     using namespace GameInput;
     PARS::PlayerController* player = GetPlayerController();
@@ -1493,7 +1520,7 @@ void ModelViewer::UpdateCharacterInput(float deltaTime, bool sceneMouse)
     }
     m_ControlYaw -= GetAnalogInput(kAnalogRightStickX) * deltaTime * 2.0f;
     m_ControlPitch -= GetAnalogInput(kAnalogRightStickY) * deltaTime * 2.0f;
-    if (IsPressed(kMouse1) && (m_IsAiming || sceneMouse))
+    if (mouseLook)
     {
         m_ControlYaw -= GetAnalogInput(kAnalogMouseX);
         m_ControlPitch -= GetAnalogInput(kAnalogMouseY);
@@ -1528,6 +1555,7 @@ void ModelViewer::UpdateFollowCamera(float deltaTime)
 
 void ModelViewer::Cleanup(void)
 {
+    ReleaseViewportMouse();
     m_PendingSavedPA.reset();
     m_PendingPASavePath.clear();
     // GameCore는 Cleanup 전에 GPU 작업 완료를 기다린다. 컴포넌트가 렌더러와 물리 서비스를
@@ -1614,6 +1642,62 @@ void ModelViewer::UpdateSceneViewport()
     m_Camera.SetAspectRatio(hasPanel ? m_SceneSize.y / m_SceneSize.x : m_MainViewport.Height / m_MainViewport.Width);
 }
 
+bool ModelViewer::UpdateViewportMouse()
+{
+    if (GetForegroundWindow() != GameCore::g_hWnd || IsIconic(GameCore::g_hWnd))
+    {
+        ReleaseViewportMouse();
+        return false;
+    }
+
+    const bool wasCaptured = m_ViewportMouseCaptured;
+    const ImVec2 sceneEnd(m_SceneOrigin.x + m_SceneSize.x, m_SceneOrigin.y + m_SceneSize.y);
+    if (!wasCaptured && (ImGui::GetIO().WantCaptureMouse || !ImGui::IsMouseClicked(ImGuiMouseButton_Left) ||
+        !ImGui::IsMouseHoveringRect(m_SceneOrigin, sceneEnd, false)))
+    {
+        return false;
+    }
+
+    // 화면 좌표로 변환한 장면에만 커서를 가둔다. 카메라는 화면 가장자리에서도 DirectInput 상대 이동량을 받는다.
+    const ImVec2 displayOrigin = ImGui::GetMainViewport()->Pos;
+    POINT topLeft{std::lround(m_SceneOrigin.x - displayOrigin.x), std::lround(m_SceneOrigin.y - displayOrigin.y)};
+    if (!ClientToScreen(GameCore::g_hWnd, &topLeft))
+    {
+        ReleaseViewportMouse();
+        return false;
+    }
+    const RECT bounds{topLeft.x, topLeft.y, topLeft.x + std::lround(m_SceneSize.x), topLeft.y + std::lround(m_SceneSize.y)};
+    if (!ClipCursor(&bounds))
+    {
+        ReleaseViewportMouse();
+        return false;
+    }
+
+    if (!wasCaptured)
+    {
+        m_ViewportMouseCaptured = true;
+        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
+        ImGui::SetWindowFocus(nullptr);
+    }
+    ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+
+    // 진입 클릭과 그 직전까지의 마우스 이동은 발사나 카메라 회전에 쓰지 않는다.
+    return wasCaptured;
+}
+
+void ModelViewer::ReleaseViewportMouse()
+{
+    if (!m_ViewportMouseCaptured)
+    {
+        return;
+    }
+    ClipCursor(nullptr);
+    ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Arrow);
+    m_ViewportMouseCaptured = false;
+    m_IsAiming = false;
+}
+
 void ModelViewer::Update(float deltaT)
 {
 #if defined(_M_X64)
@@ -1626,6 +1710,7 @@ void ModelViewer::Update(float deltaT)
     }
     if (m_MapSelectionVisible)
     {
+        ReleaseViewportMouse();
         m_IsAiming = false;
         if (PARS::PlayerController* player = GetPlayerController())
         {
@@ -1711,18 +1796,20 @@ void ModelViewer::Update(float deltaT)
 
     // 메시 뷰어의 카메라 맞춤과 텍스트 입력에는 F 단축키를 양보한다.
     // 물리 고정 간격은 유지하고 게임 시간의 진행 속도만 바꾼다.
-    if (!(m_MeshViewer && m_MeshViewer->WantsInput()) &&
-        !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F, false))
+    const bool viewerShortcutsEnabled = !(m_MeshViewer && m_MeshViewer->WantsInput()) && !ImGui::GetIO().WantTextInput;
+    if (viewerShortcutsEnabled && ImGui::IsKeyPressed(ImGuiKey_F, false))
     {
         const float timeScale = m_World.GetPhysicsTimeScale() < 1.0f ? 1.0f : 0.1f;
         m_World.SetPhysicsTimeScale(timeScale);
     }
 
 #if defined(_M_X64)
+    if (m_PhysicsDemo && viewerShortcutsEnabled && ImGui::IsKeyPressed(kMapDebugShortcut, false))
+    {
+        m_MapDebugVisible = !m_MapDebugVisible;
+    }
     // 더미 검사 단축키는 메시 편집이나 텍스트 입력 중에는 처리하지 않는다.
-    if (m_ImpactTest && !(m_MeshViewer && m_MeshViewer->WantsInput()) &&
-        !(m_Comparison && m_Comparison->IsShowingScene()) &&
-        !ImGui::GetIO().WantTextInput)
+    if (m_ImpactTest && viewerShortcutsEnabled && !(m_Comparison && m_Comparison->IsShowingScene()))
     {
         if (ImGui::IsKeyPressed(ImGuiKey_T, false))
         {
@@ -1747,17 +1834,16 @@ void ModelViewer::Update(float deltaT)
 #endif
 
     UpdateSceneViewport();
-    const ImVec2 sceneEnd(m_SceneOrigin.x + m_SceneSize.x, m_SceneOrigin.y + m_SceneSize.y);
-    const bool sceneMouse = !ImGui::GetIO().WantCaptureMouse && ImGui::IsMouseHoveringRect(m_SceneOrigin, sceneEnd, false);
+    const bool mouseLook = UpdateViewportMouse();
     // 조작 가능 여부, 카메라 조준 방향, 이동/달리기 입력을 설정한다. 실제 이동은 아래 World::Tick에서 처리한다.
-    UpdateCharacterInput(deltaT, sceneMouse);
+    UpdateCharacterInput(deltaT, mouseLook);
 
 #if defined(_M_X64)
     const PARS::PlayerController* player = GetPlayerController();
     PARS::Character* character = GetPreviewCharacter();
     const bool controlsPlayer = player && player->IsInputEnabled() && character && !m_FreeCamera;
     const ImGuiIO& io = ImGui::GetIO();
-    const bool beginAim = GameInput::IsFirstPressed(GameInput::kMouse1) && sceneMouse;
+    const bool beginAim = mouseLook && GameInput::IsFirstPressed(GameInput::kMouse1);
     m_IsAiming = controlsPlayer && GameInput::IsPressed(GameInput::kMouse1) && (m_IsAiming || beginAim);
     if (character)
     {
@@ -1768,8 +1854,7 @@ void ModelViewer::Update(float deltaT)
     // 플레이어 추적 카메라를 사용하지 않고, 메시 에디터가 입력을 점유하지 않을 때 카메라를 직접 조작한다.
     if ((!GetPlayerController() || m_FreeCamera) && !(m_MeshViewer && m_MeshViewer->WantsInput()))
     {
-        // 마우스 버튼을 누르는 동안 시점 회전을 허용하고, 카메라 컨트롤러의 이동/회전을 갱신한다.
-        m_CameraController->EnableMouseInput(GameInput::IsPressed(GameInput::kMouse1) && sceneMouse);
+        m_CameraController->EnableMouseInput(mouseLook);
         m_CameraController->Update(deltaT);
     }
 
@@ -1804,7 +1889,7 @@ void ModelViewer::Update(float deltaT)
 #if defined(_M_X64)
     // 이번 프레임의 이동과 카메라 회전을 반영해 장면 뷰포트 중앙의 시선으로 발사한다.
     const bool fireKey = !io.WantCaptureKeyboard && GameInput::IsFirstPressed(GameInput::kKey_r);
-    const bool fireMouse = m_IsAiming && sceneMouse && GameInput::IsFirstPressed(GameInput::kMouse0);
+    const bool fireMouse = m_IsAiming && mouseLook && GameInput::IsFirstPressed(GameInput::kMouse0);
     if (m_ImpactTest && canAimNow && (fireKey || fireMouse))
     {
         if (m_IsAiming)
@@ -2205,7 +2290,10 @@ void ModelViewer::DrawCharacterAnimationTab()
                 }
                 if (previewReady && m_PlayerFootSoles.IsVisible())
                 {
-                    m_PlayerFootSoles.DrawUI(character->GetMesh());
+                    m_PlayerFootSoles.DrawUI(character->GetMesh(), [this]() -> bool
+                    {
+                        return SaveFootDebugDisplaySettings();
+                    });
                 }
                 ImGui::EndTabItem();
             }
@@ -2334,12 +2422,12 @@ void ModelViewer::DrawCharacterAnimationTab()
                 }
                 ImGui::TextWrapped(m_FreeCamera ? u8"자유 카메라: WASD + Q/E 이동. Tab: 캐릭터 조작." : u8"캐릭터: WASD 이동, Shift 달리기. Tab: 자유 카메라.");
                 ImGui::Text(u8"F: 0.1배속 / 정상 속도 전환 | 현재 %.1f배 | G: 더미 리셋", m_World.GetPhysicsTimeScale());
-                ImGui::TextWrapped(u8"우클릭 유지로 시점 이동·조준, 조준 중 좌클릭 또는 R로 구를 발사합니다. 애니메이션 버튼으로 수동 미리보기를 시작합니다.");
+                ImGui::TextWrapped(u8"뷰포트를 좌클릭하면 마우스로 시점을 돌립니다. 우클릭을 누른 채 좌클릭 또는 R로 조준 발사합니다. Esc로 커서를 풀고, 다시 누르면 종료합니다. 애니메이션 버튼으로 수동 미리보기를 시작합니다.");
             }
             else if (previewReady)
 #endif
             {
-                ImGui::TextWrapped(u8"우클릭 드래그로 시점을 회전하고 우클릭 상태에서 휠로 확대/축소합니다.");
+                ImGui::TextWrapped(u8"뷰포트를 좌클릭하면 마우스로 시점을 돌립니다. 우클릭을 누른 채 휠을 굴리면 확대·축소합니다. Esc로 커서를 풉니다.");
             }
         }
     }
@@ -2391,10 +2479,12 @@ void ModelViewer::DrawSettingsPanel()
 #if defined(_M_X64)
             if (m_PhysicsDemo && !(m_Comparison && m_Comparison->IsShowingScene()))
             {
-                if (ImGui::Button(m_ShowLandingPlanOnly ? u8"기존 디버그 표시로 돌아가기###RecoveryRegionsOnly" :
+                const bool landingPlanOnly = IsLandingPlanOnlyViewActive();
+                if (ImGui::Button(landingPlanOnly ? u8"기존 디버그 표시로 돌아가기###RecoveryRegionsOnly" :
                     u8"초록·검정 영역·착지점·COM만 보기###RecoveryRegionsOnly"))
                 {
-                    m_ShowLandingPlanOnly = !m_ShowLandingPlanOnly;
+                    m_ShowLandingPlanOnly = !landingPlanOnly;
+                    m_MapDebugVisible = true;
                 }
                 ImGui::SetItemTooltip(u8"이 보기에서는 플레이어를 숨깁니다.\n노란 십자는 현재 COM, 청록색 원은 발딛기 시작 판단에 쓰는 예측 COM입니다.");
                 if (m_ImpactTest)
@@ -2427,7 +2517,10 @@ void ModelViewer::DrawSettingsPanel()
                     }
                     else if (m_ImpactTest)
                     {
-                        m_ImpactTest->DrawUI(GetPreviewCharacter());
+                        m_ImpactTest->DrawUI(GetPreviewCharacter(), [this]() -> bool
+                        {
+                            return SaveFootDebugDisplaySettings();
+                        });
                     }
                     else
                     {
@@ -2465,6 +2558,82 @@ void ModelViewer::DrawSettingsPanel()
     ImGui::End();
 }
 
+#if defined(_M_X64)
+void ModelViewer::DrawMapOverlays()
+{
+    if (!m_PhysicsDemo || IsLandingPlanOnlyViewActive() || (m_Comparison && m_Comparison->IsShowingScene()))
+    {
+        return;
+    }
+
+    const ImVec2 margin = ImGui::GetStyle().WindowPadding;
+    const ImVec2 topRight(m_SceneOrigin.x + m_SceneSize.x - margin.x, m_SceneOrigin.y + margin.y);
+    ImGui::SetNextWindowPos(topRight, ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(
+        (std::max)(1.0f, m_SceneSize.x - 2.0f * margin.x), (std::max)(1.0f, m_SceneSize.y - 2.0f * margin.y)));
+    ImGui::SetNextWindowBgAlpha(.84f);
+    constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
+        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoInputs;
+    if (ImGui::Begin("##MapShortcuts", nullptr, flags))
+    {
+        ImGui::TextUnformatted(u8"조작 안내");
+        ImGui::Separator();
+        ImGui::BeginDisabled((m_MeshViewer && m_MeshViewer->WantsInput()) || ImGui::GetIO().WantTextInput);
+        DrawMapShortcut("Shift", u8"캐릭터 달리기");
+        DrawMapShortcut("F", m_World.GetPhysicsTimeScale() < 1.0f ? u8"정상 속도로 복귀" : u8"슬로우 모션 (0.1배속)");
+        if (m_ImpactTest)
+        {
+            DrawMapShortcut("P", m_World.IsPhysicsPaused() ? u8"시뮬레이션 재개" : u8"일시정지");
+            DrawMapShortcut("G", u8"더미 리셋 · 발사체 제거");
+            DrawMapShortcut("T", m_ImpactTest->IsContactCheckEnabled() ? u8"다리 접촉 검사 끄기" : u8"다리 접촉 검사 켜기");
+        }
+        const PARS::PlayerController* player = GetPlayerController();
+        if (player)
+        {
+            if (player->IsInputEnabled())
+            {
+                DrawMapShortcut(u8"우클릭 유지", m_ViewportMouseCaptured ? u8"조준" : u8"뷰포트 좌클릭 후 조준");
+                if (m_ImpactTest)
+                {
+                    DrawMapShortcut(m_IsAiming ? u8"좌클릭 / R" : "R",
+                        m_IsAiming ? u8"조준점으로 발사" : u8"더미를 향해 발사");
+                }
+            }
+            DrawMapShortcut("Tab", m_FreeCamera ? u8"캐릭터 조작으로 전환" : u8"자유 카메라로 전환");
+        }
+        DrawMapShortcut(ImGui::GetKeyName(kMapDebugShortcut), m_MapDebugVisible ? u8"전체 디버그 끄기" : u8"전체 디버그 켜기");
+        ImGui::EndDisabled();
+        DrawMapShortcut(m_ViewportMouseCaptured ? "Esc" : u8"좌클릭",
+            m_ViewportMouseCaptured ? u8"커서 풀기" : u8"마우스로 시점 조작");
+    }
+    const ImVec2 guideSize = ImGui::GetWindowSize();
+    ImGui::End();
+
+    if (m_MapDebugVisible && m_ContactOverlayVisible && m_ImpactTest)
+    {
+        // 접촉 디버그는 안내 왼쪽에 놓고, 장면이 좁으면 안내 아래에서 전체 너비로 표시한다.
+        ImVec2 contactOrigin = m_SceneOrigin;
+        ImVec2 contactSize = m_SceneSize;
+        const float leftWidth = m_SceneSize.x - guideSize.x - margin.x;
+        if (leftWidth >= guideSize.x)
+        {
+            contactSize.x = leftWidth;
+        }
+        else
+        {
+            const float offset = guideSize.y + margin.y;
+            contactOrigin.y += offset;
+            contactSize.y -= offset;
+        }
+        if (contactSize.y > 0.0f)
+        {
+            m_ImpactTest->DrawContactOverlay(contactOrigin, contactSize);
+        }
+    }
+}
+#endif
+
 void ModelViewer::RenderUI(GraphicsContext& context)
 {
 #if defined(_M_X64)
@@ -2473,13 +2642,9 @@ void ModelViewer::RenderUI(GraphicsContext& context)
         DrawMapSelection();
         return;
     }
-    if (!m_ShowLandingPlanOnly && m_ContactOverlayVisible && m_ImpactTest && !(m_Comparison && m_Comparison->IsShowingScene()))
-    {
-        m_ImpactTest->DrawContactOverlay(m_SceneOrigin, m_SceneSize);
-    }
+    DrawMapOverlays();
     if (m_IsAiming)
     {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_None);
         const ImVec2 center(m_SceneOrigin.x + m_SceneSize.x * .5f, m_SceneOrigin.y + m_SceneSize.y * .5f);
         ImDrawList* draw = ImGui::GetForegroundDrawList();
         draw->PushClipRect(m_SceneOrigin, ImVec2(m_SceneOrigin.x + m_SceneSize.x, m_SceneOrigin.y + m_SceneSize.y), true);
@@ -2516,6 +2681,12 @@ void ModelViewer::RenderUI(GraphicsContext& context)
             if (ImGui::BeginMenu(u8"창"))
             {
                 ImGui::MenuItem(u8"설정 패널", "F1", &m_SettingsPanelVisible);
+#if defined(_M_X64)
+                if (m_PhysicsDemo)
+                {
+                    ImGui::MenuItem(u8"전체 디버그 표시", ImGui::GetKeyName(kMapDebugShortcut), &m_MapDebugVisible);
+                }
+#endif
                 if (ImGui::MenuItem(u8"스켈레탈 메시 뷰어", nullptr, false, m_MeshViewer != nullptr))
                 {
                     m_MeshViewer->Open();
@@ -2603,7 +2774,7 @@ void ModelViewer::RenderUI(GraphicsContext& context)
             ImGui::Checkbox(u8"ImGui 예제 창 보기", &showDemo);
             ImGui::Separator();
             ImGui::TextWrapped(u8"제목 표시줄을 드래그하면 창이 이동합니다. F1로 패널을 숨기거나 표시합니다.");
-            ImGui::TextWrapped(u8"WASD로 이동하고 Q/E로 아래/위로 움직입니다. UI 바깥에서 우클릭한 채로 시점을 움직입니다.");
+            ImGui::TextWrapped(u8"WASD로 이동하고 Q/E로 아래·위로 움직입니다. 뷰포트를 좌클릭하면 마우스로 시점을 돌립니다. Esc로 커서를 풉니다.");
         }
         ImGui::End();
     }
@@ -2635,6 +2806,7 @@ void ModelViewer::RenderScene(void)
     bool hasModels = Renderer::HasWorldMeshes(m_World) || !m_ModelInst.IsNull();
 #if defined(_M_X64)
     const bool comparing = m_Comparison && m_Comparison->IsShowingScene();
+    const bool showStandardDebug = m_MapDebugVisible && (!m_ShowLandingPlanOnly || comparing);
     if (comparing)
     {
         hasModels = Renderer::HasWorldMeshes(m_Comparison->GetWorld());
@@ -2647,7 +2819,7 @@ void ModelViewer::RenderScene(void)
         m_PhysicsDemo->Render(gfxContext, m_Camera, viewport, scissor, comparing);
         if (!hasModels)
         {
-            if (!m_ShowLandingPlanOnly || comparing)
+            if (showStandardDebug)
             {
                 m_PhysicsDemo->RenderCapsules(gfxContext, m_Camera, viewport, scissor);
             }
@@ -2712,7 +2884,7 @@ void ModelViewer::RenderScene(void)
         globals.SunDirection = SunDirection;
         globals.SunIntensity = Vector3(Scalar(g_SunLightIntensity));
 #if defined(_M_X64)
-        globals.EnableJointDebugColors = !m_ShowLandingPlanOnly || comparing;
+        globals.EnableJointDebugColors = showStandardDebug;
 #endif
         if (physicsScene)
         {
@@ -2793,7 +2965,7 @@ void ModelViewer::RenderScene(void)
 #if defined(_M_X64)
     if (m_PhysicsDemo && !comparing)
     {
-        if (!m_ShowLandingPlanOnly)
+        if (showStandardDebug)
         {
             m_PhysicsDemo->RenderCapsules(gfxContext, m_Camera, viewport, scissor);
         }
@@ -2801,26 +2973,29 @@ void ModelViewer::RenderScene(void)
         {
             m_PhysicsDemo->RenderProjectiles(gfxContext, m_Camera, viewport, scissor, m_ImpactTest->GetProjectileVisuals());
         }
-        std::vector<physx::PxDebugTriangle> regions;
-        std::vector<physx::PxDebugLine> lines;
-        if (m_ImpactTest)
+        if (m_MapDebugVisible)
         {
-            m_ImpactTest->BuildDebugOverlay(m_ShowLandingPlanOnly, regions, lines);
-        }
-        if (const PARS::Character* player = GetPreviewCharacter())
-        {
-            if (m_ShowLandingPlanOnly)
+            std::vector<physx::PxDebugTriangle> regions;
+            std::vector<physx::PxDebugLine> lines;
+            if (m_ImpactTest)
             {
-                FootSoleDebug::BuildLandingPlanOverlay(player->GetMesh(), regions, lines);
+                m_ImpactTest->BuildDebugOverlay(m_ShowLandingPlanOnly, regions, lines);
             }
-            else
+            if (const PARS::Character* player = GetPreviewCharacter())
             {
-                m_PlayerFootSoles.BuildLines(player->GetMesh(), lines);
-                m_PlayerFootSoles.BuildLandingCandidateLines(player->GetMesh(), lines);
+                if (m_ShowLandingPlanOnly)
+                {
+                    FootSoleDebug::BuildLandingPlanOverlay(player->GetMesh(), regions, lines);
+                }
+                else
+                {
+                    m_PlayerFootSoles.BuildLines(player->GetMesh(), lines);
+                    m_PlayerFootSoles.BuildLandingCandidateLines(player->GetMesh(), lines);
+                }
             }
+            m_PhysicsDemo->RenderDebugTriangles(gfxContext, m_Camera, viewport, scissor, regions);
+            m_PhysicsDemo->RenderDebugLines(gfxContext, m_Camera, viewport, scissor, lines, true);
         }
-        m_PhysicsDemo->RenderDebugTriangles(gfxContext, m_Camera, viewport, scissor, regions);
-        m_PhysicsDemo->RenderDebugLines(gfxContext, m_Camera, viewport, scissor, lines, true);
     }
 #endif
     // 일부 시스템은 동적/스키닝 메시를 더 잘 추적하려고 픽셀별 속도 버퍼를 생성한다.

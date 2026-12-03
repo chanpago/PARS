@@ -316,6 +316,7 @@ namespace PARS
             contacts[side].body = body != nodes.end() ? static_cast<int>(body - nodes.begin()) : -1;
             contacts[side].grounded = support.grounded;
             contacts[side].maximumLoadFraction = step.loadTransfer.loadLimits[side];
+            contacts[side].measuredStanceForce = step.loadTransfer.measuredStanceForces[side];
             contacts[side].position = foot.contact.support.GetPosition();
             contacts[side].normal = foot.contact.support.GetNormal();
             contacts[side].ankleDriveBoost = m_StandingSupportSettings.ankleDriveBoost;

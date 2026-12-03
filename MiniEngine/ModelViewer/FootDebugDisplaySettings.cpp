@@ -61,18 +61,27 @@ bool FootDebugDisplaySettings::Load(const std::wstring& path, std::string& messa
     }
 }
 
-bool FootDebugDisplaySettings::Save(const std::wstring& path, std::string& message) const
+bool WriteFootSettingsFile(const std::wstring& path, const std::string& contents)
 {
-    nlohmann::json settings = *this;
-    settings["version"] = 1;
     const std::wstring temporary = path + L".tmp." + std::to_wstring(GetCurrentProcessId()) +
         L"." + std::to_wstring(GetCurrentThreadId());
     std::ofstream file(temporary.c_str(), std::ios::trunc);
-    file << settings.dump(4) << '\n';
+    file << contents << '\n';
     file.close();
     if (!file || !MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
     {
         DeleteFileW(temporary.c_str());
+        return false;
+    }
+    return true;
+}
+
+bool FootDebugDisplaySettings::Save(const std::wstring& path, std::string& message) const
+{
+    nlohmann::json settings = *this;
+    settings["version"] = 1;
+    if (!WriteFootSettingsFile(path, settings.dump(4)))
+    {
         message = u8"발 표시 설정을 저장하지 못했습니다. 파일 쓰기 권한을 확인해 주세요.";
         return false;
     }

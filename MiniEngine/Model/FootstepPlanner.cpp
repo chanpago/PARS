@@ -1125,6 +1125,7 @@ void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings&
     const std::array<float, 2> previousLoads = state.loadTransfer.loadRatios;
     state.loadTransfer.loadRatios = {};
     state.loadTransfer.loadLimits = {{1.0f, 1.0f}};
+    state.loadTransfer.measuredStanceForces = {{-1.0f, -1.0f}};
     for (FootstepCommand& command : state.feet)
     {
         command.justStarted = false;
@@ -1489,6 +1490,14 @@ void FootstepPlanner::Update(const FootstepInput& input, const FootstepSettings&
         if (state.aborted)
         {
             return;
+        }
+        const size_t stanceSide = 1 - side;
+        const FootstepFootInput& stance = input.feet[stanceSide];
+        if (command.hasTakenOff && !foot.grounded && command.motion.progress < 1.0f &&
+            stance.available && stance.hasContactSample && stance.grounded && std::isfinite(input.bodyWeight) && input.bodyWeight > 0)
+        {
+            // 실제 이륙부터 착지 시한까지, 되짚기를 시작한 틱까지 포함해 실측 수직력을 관절 보상에 쓴다.
+            state.loadTransfer.measuredStanceForces[stanceSide] = input.bodyWeight * state.loadTransfer.loadRatios[stanceSide];
         }
     }
     if (state.needsStep && !state.IsInProgress())

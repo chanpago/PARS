@@ -491,6 +491,7 @@ namespace PARS
             m_Standby->SetQueryOwner(m_QueryOwner, m_QueryOwnerIsCharacter);
             m_Standby->SetCollisionEnabled(m_CollisionEnabled);
             m_Standby->SetJointPdScale(m_JointPdScale);
+            m_Standby->SetPelvisHeightSupportScale(m_PelvisHeightSupportScale);
             m_Standby->SetPelvisRotationSupportScale(m_PelvisRotationSupportScale);
             m_Standby->SetArmDriveStrength(m_ArmDriveStrength);
             m_Standby->SetArmDriveScales(m_ArmDriveScales, m_ArmDriveOverride);
@@ -520,6 +521,7 @@ namespace PARS
         candidate.SetQueryOwner(m_QueryOwner, m_QueryOwnerIsCharacter);
         candidate.SetCollisionEnabled(m_CollisionEnabled);
         candidate.SetJointPdScale(m_JointPdScale);
+        candidate.SetPelvisHeightSupportScale(m_PelvisHeightSupportScale);
         candidate.SetPelvisRotationSupportScale(m_PelvisRotationSupportScale);
         candidate.SetArmDriveStrength(m_ArmDriveStrength);
         candidate.SetArmDriveScales(m_ArmDriveScales, m_ArmDriveOverride);
@@ -878,8 +880,8 @@ namespace PARS
         for (size_t side = 0; side < m_SupportContacts.size(); ++side)
         {
             const RagdollSupportContact& contact = m_SupportContacts[side];
-            if (m_FootDrivenSupport && contact.grounded && m_SupportLoads.forces[side].y > 0 &&
-                contact.ankleDriveBoost > 0 && std::isfinite(contact.ankleDriveBlendTime) && contact.ankleDriveBlendTime > 0)
+            if (m_FootDrivenSupport && contact.grounded && m_SupportLoads.ankleDriveScales[side] > 1.0f &&
+                std::isfinite(contact.ankleDriveBlendTime) && contact.ankleDriveBlendTime > 0)
             {
                 const float blend = deltaTime > 0 ? deltaTime / (contact.ankleDriveBlendTime + deltaTime) : 0;
                 m_SupportLoads.ankleDriveScales[side] = previousAnkleScales[side] + blend *
@@ -894,6 +896,8 @@ namespace PARS
             const PhysicsJointMotion motions[] = {data.twist, data.swingY, data.swingZ};
             const float strength = GetJointDriveStrength(i);
             const float woundStrength = GetWoundStrength(i);
+            const float legSupportScale = m_PelvisHeightSupportScale < 1.0f && compensate && IsLowerBodyBone(data.childBone) ?
+                m_PelvisHeightSupportScale : 1.0f;
             float ankleDriveScale = 1.0f;
             float inverseLandingTime = 0.0f;
             if (m_FootDrivenSupport)
@@ -942,7 +946,8 @@ namespace PARS
                     feedForward = PxClamp(feedForward * woundStrength, -.5f * limit, .5f * limit);
                     remainingTorque = limit - PxAbs(feedForward);
                 }
-                cache.jointForce[dof] = feedForward;
+                // 지면 하중과 중력·관성 보상을 합친 뒤 다리가 실제로 내는 토크에만 지지 배율을 적용한다.
+                cache.jointForce[dof] = feedForward * legSupportScale;
 
                 // 최신 Articulation에는 구형 internalCompliance가 없다. 다른 모터의 지지 상태를 반영한
                 // 관성으로 Kp=I*omegaN^2, Kd=2*zeta*I*omegaN을 만들고 암시적 토크 드라이브에 전달한다.
@@ -958,7 +963,7 @@ namespace PARS
                     stiffness = PxMax(stiffness, 6.0f * effectiveInertia * inverseTime * inverseTime);
                     damping = PxMax(damping, 4.0f * effectiveInertia * inverseTime);
                 }
-                // 착지 보정까지 반영한 최종 PD에 배율을 적용해 별도로 계산한 보상 토크는 보존한다.
+                // 자세 추종에는 착지 보정까지 반영한 뒤 별도의 관절 PD 배율을 적용한다.
                 const PxArticulationDrive motor(stiffness * m_JointPdScale, damping * m_JointPdScale,
                     remainingTorque * m_JointPdScale, PxArticulationDriveType::eFORCE);
 

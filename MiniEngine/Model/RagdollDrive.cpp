@@ -845,6 +845,27 @@ namespace PARS
 #endif
     }
 
+    bool Ragdoll::SetPelvisHeightSupportScale(float scale)
+    {
+        if (!std::isfinite(scale) || scale < 0.0f || scale > 1.0f)
+        {
+            return false;
+        }
+        if (m_PelvisHeightSupportScale != scale)
+        {
+            m_PelvisHeightSupportScale = scale;
+            if (!m_FootDrivenSupport)
+            {
+                ConfigureRootSupportDrives();
+            }
+            if (m_FootDrivenSupport || IsRootSupported())
+            {
+                WakeBodies();
+            }
+        }
+        return true;
+    }
+
     bool Ragdoll::SetPelvisRotationSupportScale(float scale)
     {
         if (!std::isfinite(scale) || scale < 0.0f || scale > 1.0f)
@@ -883,8 +904,12 @@ namespace PARS
         PxD6JointDrive position(mass * PelvisLinearFrequency * PelvisLinearFrequency * w,
             2.0f * mass * PelvisLinearDampingRatio * PelvisLinearFrequency * w, mass * 60.0f * w, false);
         position.flags |= PxD6JointDriveFlag::eOUTPUT_FORCE;
+        PxD6JointDrive vertical = position;
+        vertical.stiffness *= m_PelvisHeightSupportScale;
+        vertical.damping *= m_PelvisHeightSupportScale;
+        vertical.forceLimit *= m_PelvisHeightSupportScale;
         m_SupportJoint->setDrive(PxD6Drive::eX, m_SupportHorizontal ? position : PxD6JointDrive());
-        m_SupportJoint->setDrive(PxD6Drive::eY, m_FootDrivenSupport ? PxD6JointDrive() : position);
+        m_SupportJoint->setDrive(PxD6Drive::eY, m_FootDrivenSupport ? PxD6JointDrive() : vertical);
         m_SupportJoint->setDrive(PxD6Drive::eZ, m_SupportHorizontal ? position : PxD6JointDrive());
         // Active articulations use the coupled mass-matrix PD in UpdateArticulationDrives.
         const float rotationWeight = w * GetProjectilePelvisDriveScale() * m_PelvisRotationSupportScale;

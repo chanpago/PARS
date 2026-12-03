@@ -194,7 +194,10 @@ void OrbitCamera::Update( float deltaTime )
     {
         yaw += GameInput::GetAnalogInput(GameInput::kAnalogMouseX) * m_MouseSensitivityX;
         pitch += GameInput::GetAnalogInput(GameInput::kAnalogMouseY) * m_MouseSensitivityY;
-        closeness += GameInput::GetAnalogInput(GameInput::kAnalogMouseScroll) * 0.1f;
+        if (GameInput::IsPressed(GameInput::kMouse1))
+        {
+            closeness += GameInput::GetAnalogInput(GameInput::kAnalogMouseScroll) * 0.1f;
+        }
     }
 
     m_CurrentPitch += pitch;

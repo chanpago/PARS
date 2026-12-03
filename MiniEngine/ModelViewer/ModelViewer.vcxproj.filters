@@ -14,6 +14,7 @@
   <ItemGroup>
     <ClCompile Include="FootSoleDebug.cpp" />
     <ClCompile Include="FootDebugDisplaySettings.cpp" />
+    <ClCompile Include="FootProjectionSettings.cpp" />
     <ClCompile Include="RagdollImpactTest.cpp" />
     <ClCompile Include="RagdollImpactValidation.cpp" />
     <ClCompile Include="HorizontalBalanceValidation.cpp" />
@@ -21,6 +22,7 @@
   <ItemGroup>
     <ClInclude Include="FootSoleDebug.h" />
     <ClInclude Include="FootDebugDisplaySettings.h" />
+    <ClInclude Include="FootProjectionSettings.h" />
     <ClInclude Include="RagdollImpactTest.h" />
     <ClInclude Include="ImpactProjectile.h" />
   </ItemGroup>

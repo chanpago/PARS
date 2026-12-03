@@ -164,34 +164,43 @@ namespace
         FootstepRecoveryInput input = Input();
         input.velocity = PxVec3(-.8f, 0, 0);
         input.com.z = .15f;
+        FootstepReachInput& foot = input.feet[input.movingFoot];
+        foot.stepOrigin.z -= .10f;
         const FootstepRecoverySnapshot cross = SelectFootstepRecovery(input, settings);
-        const FootstepPolygon geometry = cross.normalReach.BuildPolygon();
+        const FootstepPolygon& geometry = cross.reachable[0];
         const PxVec3 beyondShortStep(.45f, 0, 0);
         Check(cross.mode == FootstepMode::FrontCross && cross.overlapAreas[0] == 0 &&
             IsInsideFootSupportHull(geometry, beyondShortStep) && !IsInsideFootSupportHull(geometry, PxVec3(.02f, 0, 0)),
             "black reach exists during a crossover and excludes the stance-foot clearance");
+        Check(IsInsideFootSupportHull(geometry, foot.stepOrigin + PxVec3(0, 0, .69f)) &&
+            !IsInsideFootSupportHull(geometry, foot.stepOrigin + PxVec3(0, 0, .71f)),
+            "the black region ends at 70 cm from the original step departure even after the foot moves");
 
         input.velocity = PxVec3(0);
-        input.feet[input.movingFoot].maximumDistance = .08f;
+        foot.maximumDistance = .08f;
         input.checkTargetPose = [](const PxVec3&) -> FootstepPoseFailures
         {
             return FootstepPoseFailure::Reach;
         };
         const FootstepRecoverySnapshot rejected = SelectFootstepRecovery(input, settings);
-        Check(rejected.status == FootstepRecoveryStatus::PoseRejected && rejected.normalReach.BuildPolygon() == geometry &&
-            !IsInsideFootSupportHull(rejected.reachable[0], beyondShortStep),
-            "pose rejection and the command stride cap preserve the geometric overlay");
+        const FootstepPolygon& shortReach = rejected.reachable[0];
+        Check(rejected.status == FootstepRecoveryStatus::PoseRejected && IsInsideFootSupportHull(shortReach, foot.stepOrigin) &&
+            !IsInsideFootSupportHull(shortReach, beyondShortStep),
+            "the black region follows a shorter configured stride even when all landing poses are rejected");
         input.stepping = false;
         const FootstepRecoverySnapshot preview = SelectFootstepRecovery(input, settings);
-        Check(preview.status == FootstepRecoveryStatus::Preview && preview.normalReach.BuildPolygon() == geometry,
-            "preview and swing use the same geometric overlay");
+        Check(preview.status == FootstepRecoveryStatus::Preview && preview.reachable[0] == shortReach,
+            "preview and swing use the same stride-limited normal region");
         input.firstStepTime = 0;
         const FootstepRecoverySnapshot noPrediction = SelectFootstepRecovery(input, settings);
-        Check(noPrediction.status == FootstepRecoveryStatus::Unavailable && noPrediction.normalReach.BuildPolygon() == geometry,
-            "the geometric overlay can be drawn before a capture prediction is available");
-        input.feet[input.movingFoot].hip.y = 2;
+        Check(noPrediction.status == FootstepRecoveryStatus::Unavailable && noPrediction.reachable[0] == shortReach,
+            "the stride-limited black region is available before a capture prediction");
+        foot.stepOrigin.z = 2;
+        Check(SelectFootstepRecovery(input, settings).reachable[0].empty(), "disjoint leg and stride ranges give no black region");
+        foot.stepOrigin = foot.position;
+        foot.hip.y = 2;
         const FootstepRecoverySnapshot unreachable = SelectFootstepRecovery(input, settings);
-        Check(unreachable.normalReach.BuildPolygon().empty(), "black reach ends when the leg cannot reach the ground");
+        Check(unreachable.reachable[0].empty(), "black reach ends when the leg cannot reach the ground");
     }
 
     void TestModeChoice()
@@ -457,7 +466,8 @@ namespace
         {
             FootstepRecoveryInput input = Input();
             input.movingFoot = side;
-            input.velocity = input.feet[side].outward * -1.3f + input.forward * 1.4f;
+            // 기본 보폭에서 두 걸음의 회복 범위를 넘고 세 걸음이면 닿는 대각선 속도다.
+            input.velocity = input.feet[side].outward * -1.3f + input.forward * 1.3f;
             input.normalTarget.x = input.feet[side].position.x;
             input.preferred = input.normalTarget;
             const FootstepRecoverySnapshot two = SelectFootstepRecovery(input, twoSteps);
@@ -646,7 +656,6 @@ namespace
                 const PxVec3 support = input.feet[1 - side].position;
                 const PxVec3 boundaryPoint = support + outward * .3f + input.velocity * .1f;
                 const FootstepRecoverySnapshot& search = planner.GetSnapshot().candidates[side].recovery;
-                const FootstepPolygon overlay = search.normalReach.BuildPolygon();
                 const FootstepCommand& command = planner.GetSnapshot().feet[side];
                 Check(command.justStarted && command.target.recovery.mode == FootstepMode::Normal &&
                     (search.normalReach.outward - outward).magnitude() < 1e-5f &&
@@ -654,9 +663,8 @@ namespace
                     "Both feet land at least 30 cm outward across forward and backward diagonal travel");
                 const PxVec3 inside = boundaryPoint + outward * .01f;
                 const PxVec3 outside = boundaryPoint - outward * .01f;
-                Check(IsInsideFootSupportHull(overlay, inside) && !IsInsideFootSupportHull(overlay, outside) &&
-                    IsInsideFootSupportHull(search.reachable[0], inside) && !IsInsideFootSupportHull(search.reachable[0], outside),
-                    "The black overlay and normal landing search cut at the same perpendicular distance");
+                Check(IsInsideFootSupportHull(search.reachable[0], inside) && !IsInsideFootSupportHull(search.reachable[0], outside),
+                    "The normal landing region cuts at the perpendicular stance clearance in both travel directions");
 
                 input.feet[side].grounded = false;
                 input.velocity.x = -input.velocity.x;

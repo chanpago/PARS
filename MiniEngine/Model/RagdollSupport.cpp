@@ -100,7 +100,13 @@ std::vector<float> Ragdoll::ComputeSupportGeneralizedForce()
             return std::vector<float>(count, 0);
         }
 
-        const PxVec3 force = contact.normal * (weight * m_SupportLoads.fractions[side] / contact.normal.y);
+        float verticalForce = weight * m_SupportLoads.fractions[side];
+        if (supports == 1 && std::isfinite(contact.measuredStanceForce) && contact.measuredStanceForce >= 0.0f)
+        {
+            verticalForce = contact.maximumLoadFraction < 1.0f ?
+                (std::min)(verticalForce, contact.measuredStanceForce) : contact.measuredStanceForce;
+        }
+        const PxVec3 force = contact.normal * (verticalForce / contact.normal.y);
 
         const PxVec3 centerOfMass = (body.getGlobalPose() * body.getCMassLocalPose()).p;
         const PxVec3 torque = (contact.position - centerOfMass).cross(force);

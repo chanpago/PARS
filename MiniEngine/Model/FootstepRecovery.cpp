@@ -196,18 +196,23 @@ namespace
     }
 
     std::array<FootstepPolygon, 3> Reach(const FootstepRecoveryInput& input,
-        const FootstepRecoverySettings& settings, size_t side, const FootstepNormalReach& normal)
+        const FootstepRecoverySettings& settings, size_t side, const FootstepNormalReach& normal, bool includeCrossReach)
     {
         std::array<FootstepPolygon, 3> result;
         const FootstepReachInput& foot = input.feet[side];
         const FootstepReachInput& support = input.feet[1 - side];
-        if (normal.radius <= 0 || !std::isfinite(foot.maximumDistance) || foot.maximumDistance <= 0)
+        const PxVec3 stepOrigin(foot.stepOrigin.x, input.groundHeight, foot.stepOrigin.z);
+        if (normal.radius <= 0 || !stepOrigin.isFinite() || !std::isfinite(foot.maximumDistance) || foot.maximumDistance <= 0)
         {
             return result;
         }
         const FootstepPolygon reachable = IntersectFootstepPolygons(Circle(normal.center, normal.radius),
-            Circle(PxVec3(foot.stepOrigin.x, input.groundHeight, foot.stepOrigin.z), foot.maximumDistance));
+            Circle(stepOrigin, foot.maximumDistance));
         Clip(reachable, normal.outward, normal.minimumProjection, result[0]);
+        if (!includeCrossReach)
+        {
+            return result;
+        }
         const float lengthClearance = normal.combinedHalfLength + settings.clearance;
         const float angles[] = {settings.frontAngleDegrees, settings.backAngleDegrees};
         for (size_t cross = 0; cross < 2; ++cross)
@@ -508,13 +513,6 @@ PxVec3 PARS::GetFootstepNormalOutward(const PxVec3& velocity, const PxVec3& body
     return alignment > 0 ? outward : -outward;
 }
 
-FootstepPolygon FootstepNormalReach::BuildPolygon() const
-{
-    FootstepPolygon polygon;
-    Clip(Circle(center, radius), outward, minimumProjection, polygon);
-    return polygon;
-}
-
 FootstepPolygon PARS::IntersectFootstepPolygons(const FootstepPolygon& first, const FootstepPolygon& second)
 {
     if (first.empty() || second.size() < 3)
@@ -721,7 +719,7 @@ FootstepRecoverySnapshot PARS::SelectFootstepRecovery(const FootstepRecoveryInpu
     }
     result.normalReach = MakeNormalReach(input, settings, side);
     const float height = input.com.y - input.groundHeight;
-    if (!input.com.isFinite() || !input.velocity.isFinite() || !std::isfinite(height) || height < .05f ||
+    const bool invalidPrediction = !input.com.isFinite() || !input.velocity.isFinite() || !std::isfinite(height) || height < .05f ||
         !std::isfinite(input.firstStepTime) || input.firstStepTime <= 0 ||
         !std::isfinite(input.followingStepTime) || input.followingStepTime <= 0 ||
         settings.maximumSteps < 1 || settings.maximumSteps > 3 || settings.maximumPoseChecks == 0 ||
@@ -732,7 +730,10 @@ FootstepRecoverySnapshot PARS::SelectFootstepRecovery(const FootstepRecoveryInpu
         (settings.maximumSteps == 1 && (!std::isfinite(settings.oneStepCaptureScale) || settings.oneStepCaptureScale < 1.0f)) ||
         !input.forward.isFinite() || std::abs(input.forward.magnitudeSquared() - 1) > .01f ||
         !input.preferred.isFinite() || !input.lockedTarget.isFinite() ||
-        static_cast<size_t>(input.previousMode) > 2)
+        static_cast<size_t>(input.previousMode) > 2;
+    // 회복 예측이 불가능한 틱에도 보폭을 적용한 일반 도달 영역은 표시한다.
+    result.reachable = Reach(input, settings, side, result.normalReach, !invalidPrediction);
+    if (invalidPrediction)
     {
         return result;
     }
@@ -747,14 +748,12 @@ FootstepRecoverySnapshot PARS::SelectFootstepRecovery(const FootstepRecoveryInpu
     result.icp = PxVec3(input.com.x + input.velocity.x / omega, input.groundHeight, input.com.z + input.velocity.z / omega);
     result.predictionTime = input.firstStepTime;
     const uint32_t maximum = input.stepping ? settings.maximumSteps : 1;
-    std::array<std::array<FootstepPolygon, 3>, 2> reaches;
-    reaches[side] = Reach(input, settings, side, result.normalReach);
+    std::array<FootstepPolygon, 3> otherReach;
     if (maximum > 1)
     {
         const size_t other = 1 - side;
-        reaches[other] = Reach(input, settings, other, MakeNormalReach(input, settings, other));
+        otherReach = Reach(input, settings, other, MakeNormalReach(input, settings, other), true);
     }
-    result.reachable = reaches[side];
     std::array<FootstepPolygon, 2> soles;
     std::array<std::vector<FootstepPolygon>, 2> errors;
     for (size_t foot = 0; foot < 2; ++foot)
@@ -790,7 +789,8 @@ FootstepRecoverySnapshot PARS::SelectFootstepRecovery(const FootstepRecoveryInpu
             nextErrors[stance].push_back(soles[stance]);
             const size_t next = 1 - stance;
             const FootstepPolygon pressure = Transform(soles[stance], 1 - discount, PxVec3(0));
-            for (const FootstepPolygon& reachable : reaches[next])
+            const std::array<FootstepPolygon, 3>& nextReach = next == side ? result.reachable : otherReach;
+            for (const FootstepPolygon& reachable : nextReach)
             {
                 if (reachable.empty())
                 {

@@ -17,7 +17,9 @@ namespace PARS
 class FootSoleDebug
 {
 public:
-    void DrawUI(PARS::SkeletalMeshComponent& mesh, const std::function<void()>& drawBufferSettings = {});
+    bool LoadProjectionSettings(const std::wstring& path, PARS::SkeletalMeshComponent& mesh);
+    bool DrawUI(PARS::SkeletalMeshComponent& mesh, const std::function<bool()>& saveDisplaySettings,
+        const std::function<void()>& drawBufferSettings = {});
     void DrawLandingCandidateToggle();
     void DrawContactOverlay(const std::string& text, bool touching, const ImVec2& sceneOrigin, const ImVec2& sceneSize) const;
     void BuildLines(const PARS::SkeletalMeshComponent& mesh, std::vector<physx::PxDebugLine>& lines) const;
@@ -49,5 +51,7 @@ public:
     }
 
 private:
+    std::wstring m_ProjectionSettingsPath;
+    std::string m_ProjectionSettingsMessage;
     FootSoleDisplaySettings m_Display;
 };

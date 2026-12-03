@@ -32,7 +32,7 @@ namespace PARS
         float landingPredictionTime = .4f;
         float stanceScale = 1.7f;
         float minimumStanceWidthRatio = .0f;
-        float maximumStepLength = 1.0f; // 각 발 명령의 출발점에서 허용하는 최대 이동 거리(m)
+        float maximumStepLength = DefaultMaximumStepLength; // 각 발 명령의 출발점에서 허용하는 최대 이동 거리(m)
         float crossingOffset = .3f;
         float liftHeightScale = .20f;
         float backwardLiftTimeRatio = 1.25f; // 완전히 뒤로 디딜 때 상승 시간과 하강 시간의 비
@@ -273,6 +273,7 @@ namespace PARS
     public:
         std::array<float, 2> loadRatios{};
         std::array<float, 2> loadLimits{{1.0f, 1.0f}};
+        std::array<float, 2> measuredStanceForces{{-1.0f, -1.0f}}; // 단독 지지발의 실측 수직력(N). 음수면 기존 하중 분담을 쓴다.
         std::array<float, 2> confirmationTimes{};
         bool required = false;
         bool ready = false;
