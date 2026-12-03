@@ -348,17 +348,28 @@ public:
             }
         }
 #endif
+        if (!ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        {
+            return false;
+        }
+        if (m_ViewportMouseCaptured)
+        {
+            ReleaseViewportMouse();
+            return false;
+        }
         // 미리보기에 포커스가 있으면 Escape를 미리보기에서 처리한다(기즈모 드래그 취소).
-        return !(m_MeshViewer && m_MeshViewer->WantsInput()) && GameCore::IGameApp::IsDone();
+        return !ImGui::GetIO().WantCaptureKeyboard && !(m_MeshViewer && m_MeshViewer->WantsInput());
     }
 
 private:
     void LoadAnimationPreview(bool forceRebuild);
     void SelectPreview(uint32_t index);
     void ResetPreviewCamera();
-    void UpdateCharacterInput(float deltaTime, bool sceneMouse);
+    void UpdateCharacterInput(float deltaTime, bool mouseLook);
     void UpdateFollowCamera(float deltaTime = 0);
     void UpdateSceneViewport();
+    bool UpdateViewportMouse();
+    void ReleaseViewportMouse();
     void SetFreeCamera(bool freeCamera);
     void RenderModels(Renderer::MeshSorter& sorter);
     void DrawSettingsPanel();
@@ -442,6 +453,7 @@ private:
 #endif
     bool m_FreeCamera = false;
     bool m_SettingsPanelVisible = true;
+    bool m_ViewportMouseCaptured = false;
     bool m_IsAiming = false;
     bool m_PreviewMode = false;
     bool m_PreviewReady = false;
@@ -1461,7 +1473,7 @@ void ModelViewer::SetFreeCamera(bool freeCamera)
     }
 }
 
-void ModelViewer::UpdateCharacterInput(float deltaTime, bool sceneMouse)
+void ModelViewer::UpdateCharacterInput(float deltaTime, bool mouseLook)
 {
     using namespace GameInput;
     PARS::PlayerController* player = GetPlayerController();
@@ -1493,7 +1505,7 @@ void ModelViewer::UpdateCharacterInput(float deltaTime, bool sceneMouse)
     }
     m_ControlYaw -= GetAnalogInput(kAnalogRightStickX) * deltaTime * 2.0f;
     m_ControlPitch -= GetAnalogInput(kAnalogRightStickY) * deltaTime * 2.0f;
-    if (IsPressed(kMouse1) && (m_IsAiming || sceneMouse))
+    if (mouseLook)
     {
         m_ControlYaw -= GetAnalogInput(kAnalogMouseX);
         m_ControlPitch -= GetAnalogInput(kAnalogMouseY);
@@ -1528,6 +1540,7 @@ void ModelViewer::UpdateFollowCamera(float deltaTime)
 
 void ModelViewer::Cleanup(void)
 {
+    ReleaseViewportMouse();
     m_PendingSavedPA.reset();
     m_PendingPASavePath.clear();
     // GameCore는 Cleanup 전에 GPU 작업 완료를 기다린다. 컴포넌트가 렌더러와 물리 서비스를
@@ -1614,6 +1627,62 @@ void ModelViewer::UpdateSceneViewport()
     m_Camera.SetAspectRatio(hasPanel ? m_SceneSize.y / m_SceneSize.x : m_MainViewport.Height / m_MainViewport.Width);
 }
 
+bool ModelViewer::UpdateViewportMouse()
+{
+    if (GetForegroundWindow() != GameCore::g_hWnd || IsIconic(GameCore::g_hWnd))
+    {
+        ReleaseViewportMouse();
+        return false;
+    }
+
+    const bool wasCaptured = m_ViewportMouseCaptured;
+    const ImVec2 sceneEnd(m_SceneOrigin.x + m_SceneSize.x, m_SceneOrigin.y + m_SceneSize.y);
+    if (!wasCaptured && (ImGui::GetIO().WantCaptureMouse || !ImGui::IsMouseClicked(ImGuiMouseButton_Left) ||
+        !ImGui::IsMouseHoveringRect(m_SceneOrigin, sceneEnd, false)))
+    {
+        return false;
+    }
+
+    // 화면 좌표로 변환한 장면에만 커서를 가둔다. 카메라는 화면 가장자리에서도 DirectInput 상대 이동량을 받는다.
+    const ImVec2 displayOrigin = ImGui::GetMainViewport()->Pos;
+    POINT topLeft{std::lround(m_SceneOrigin.x - displayOrigin.x), std::lround(m_SceneOrigin.y - displayOrigin.y)};
+    if (!ClientToScreen(GameCore::g_hWnd, &topLeft))
+    {
+        ReleaseViewportMouse();
+        return false;
+    }
+    const RECT bounds{topLeft.x, topLeft.y, topLeft.x + std::lround(m_SceneSize.x), topLeft.y + std::lround(m_SceneSize.y)};
+    if (!ClipCursor(&bounds))
+    {
+        ReleaseViewportMouse();
+        return false;
+    }
+
+    if (!wasCaptured)
+    {
+        m_ViewportMouseCaptured = true;
+        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
+        ImGui::SetWindowFocus(nullptr);
+    }
+    ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+
+    // 진입 클릭과 그 직전까지의 마우스 이동은 발사나 카메라 회전에 쓰지 않는다.
+    return wasCaptured;
+}
+
+void ModelViewer::ReleaseViewportMouse()
+{
+    if (!m_ViewportMouseCaptured)
+    {
+        return;
+    }
+    ClipCursor(nullptr);
+    ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Arrow);
+    m_ViewportMouseCaptured = false;
+    m_IsAiming = false;
+}
+
 void ModelViewer::Update(float deltaT)
 {
 #if defined(_M_X64)
@@ -1626,6 +1695,7 @@ void ModelViewer::Update(float deltaT)
     }
     if (m_MapSelectionVisible)
     {
+        ReleaseViewportMouse();
         m_IsAiming = false;
         if (PARS::PlayerController* player = GetPlayerController())
         {
@@ -1747,17 +1817,16 @@ void ModelViewer::Update(float deltaT)
 #endif
 
     UpdateSceneViewport();
-    const ImVec2 sceneEnd(m_SceneOrigin.x + m_SceneSize.x, m_SceneOrigin.y + m_SceneSize.y);
-    const bool sceneMouse = !ImGui::GetIO().WantCaptureMouse && ImGui::IsMouseHoveringRect(m_SceneOrigin, sceneEnd, false);
+    const bool mouseLook = UpdateViewportMouse();
     // 조작 가능 여부, 카메라 조준 방향, 이동/달리기 입력을 설정한다. 실제 이동은 아래 World::Tick에서 처리한다.
-    UpdateCharacterInput(deltaT, sceneMouse);
+    UpdateCharacterInput(deltaT, mouseLook);
 
 #if defined(_M_X64)
     const PARS::PlayerController* player = GetPlayerController();
     PARS::Character* character = GetPreviewCharacter();
     const bool controlsPlayer = player && player->IsInputEnabled() && character && !m_FreeCamera;
     const ImGuiIO& io = ImGui::GetIO();
-    const bool beginAim = GameInput::IsFirstPressed(GameInput::kMouse1) && sceneMouse;
+    const bool beginAim = mouseLook && GameInput::IsFirstPressed(GameInput::kMouse1);
     m_IsAiming = controlsPlayer && GameInput::IsPressed(GameInput::kMouse1) && (m_IsAiming || beginAim);
     if (character)
     {
@@ -1768,8 +1837,7 @@ void ModelViewer::Update(float deltaT)
     // 플레이어 추적 카메라를 사용하지 않고, 메시 에디터가 입력을 점유하지 않을 때 카메라를 직접 조작한다.
     if ((!GetPlayerController() || m_FreeCamera) && !(m_MeshViewer && m_MeshViewer->WantsInput()))
     {
-        // 마우스 버튼을 누르는 동안 시점 회전을 허용하고, 카메라 컨트롤러의 이동/회전을 갱신한다.
-        m_CameraController->EnableMouseInput(GameInput::IsPressed(GameInput::kMouse1) && sceneMouse);
+        m_CameraController->EnableMouseInput(mouseLook);
         m_CameraController->Update(deltaT);
     }
 
@@ -1804,7 +1872,7 @@ void ModelViewer::Update(float deltaT)
 #if defined(_M_X64)
     // 이번 프레임의 이동과 카메라 회전을 반영해 장면 뷰포트 중앙의 시선으로 발사한다.
     const bool fireKey = !io.WantCaptureKeyboard && GameInput::IsFirstPressed(GameInput::kKey_r);
-    const bool fireMouse = m_IsAiming && sceneMouse && GameInput::IsFirstPressed(GameInput::kMouse0);
+    const bool fireMouse = m_IsAiming && mouseLook && GameInput::IsFirstPressed(GameInput::kMouse0);
     if (m_ImpactTest && canAimNow && (fireKey || fireMouse))
     {
         if (m_IsAiming)
@@ -2334,12 +2402,12 @@ void ModelViewer::DrawCharacterAnimationTab()
                 }
                 ImGui::TextWrapped(m_FreeCamera ? u8"자유 카메라: WASD + Q/E 이동. Tab: 캐릭터 조작." : u8"캐릭터: WASD 이동, Shift 달리기. Tab: 자유 카메라.");
                 ImGui::Text(u8"F: 0.1배속 / 정상 속도 전환 | 현재 %.1f배 | G: 더미 리셋", m_World.GetPhysicsTimeScale());
-                ImGui::TextWrapped(u8"우클릭 유지로 시점 이동·조준, 조준 중 좌클릭 또는 R로 구를 발사합니다. 애니메이션 버튼으로 수동 미리보기를 시작합니다.");
+                ImGui::TextWrapped(u8"뷰포트를 좌클릭하면 마우스로 시점을 돌립니다. 우클릭을 누른 채 좌클릭 또는 R로 조준 발사합니다. Esc로 커서를 풀고, 다시 누르면 종료합니다. 애니메이션 버튼으로 수동 미리보기를 시작합니다.");
             }
             else if (previewReady)
 #endif
             {
-                ImGui::TextWrapped(u8"우클릭 드래그로 시점을 회전하고 우클릭 상태에서 휠로 확대/축소합니다.");
+                ImGui::TextWrapped(u8"뷰포트를 좌클릭하면 마우스로 시점을 돌립니다. 우클릭을 누른 채 휠을 굴리면 확대·축소합니다. Esc로 커서를 풉니다.");
             }
         }
     }
@@ -2479,7 +2547,6 @@ void ModelViewer::RenderUI(GraphicsContext& context)
     }
     if (m_IsAiming)
     {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_None);
         const ImVec2 center(m_SceneOrigin.x + m_SceneSize.x * .5f, m_SceneOrigin.y + m_SceneSize.y * .5f);
         ImDrawList* draw = ImGui::GetForegroundDrawList();
         draw->PushClipRect(m_SceneOrigin, ImVec2(m_SceneOrigin.x + m_SceneSize.x, m_SceneOrigin.y + m_SceneSize.y), true);
@@ -2603,7 +2670,7 @@ void ModelViewer::RenderUI(GraphicsContext& context)
             ImGui::Checkbox(u8"ImGui 예제 창 보기", &showDemo);
             ImGui::Separator();
             ImGui::TextWrapped(u8"제목 표시줄을 드래그하면 창이 이동합니다. F1로 패널을 숨기거나 표시합니다.");
-            ImGui::TextWrapped(u8"WASD로 이동하고 Q/E로 아래/위로 움직입니다. UI 바깥에서 우클릭한 채로 시점을 움직입니다.");
+            ImGui::TextWrapped(u8"WASD로 이동하고 Q/E로 아래·위로 움직입니다. 뷰포트를 좌클릭하면 마우스로 시점을 돌립니다. Esc로 커서를 풉니다.");
         }
         ImGui::End();
     }

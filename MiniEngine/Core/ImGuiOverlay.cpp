@@ -203,7 +203,8 @@ bool ImGuiOverlay::HandleMessage(HWND window, UINT message, WPARAM wParam, LPARA
 
 bool ImGuiOverlay::WantsMouse()
 {
-    return s_Initialized && ImGui::GetIO().WantCaptureMouse;
+    // 뷰포트가 마우스를 점유하면 UI에 겹친 커서 위치와 관계없이 게임에 상대 이동과 버튼 입력을 전달한다.
+    return s_Initialized && !(ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouse) && ImGui::GetIO().WantCaptureMouse;
 }
 
 bool ImGuiOverlay::WantsKeyboard()

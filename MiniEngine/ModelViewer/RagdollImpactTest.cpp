@@ -1238,7 +1238,7 @@ void RagdollImpactTest::DrawImpactSettingsUI(Character* player)
     {
         return;
     }
-    ImGui::TextWrapped("%s", u8"우클릭으로 조준하고 좌클릭 또는 R로 발사합니다. 조준하지 않고 R을 누르면 더미 골반을 향해 발사합니다.");
+    ImGui::TextWrapped("%s", u8"뷰포트를 좌클릭한 뒤 우클릭을 누르면 조준합니다. 조준 중 좌클릭 또는 R로 발사하고, Esc로 커서를 풉니다. 조준하지 않고 R을 누르면 더미 골반을 향해 발사합니다.");
     ImGui::BeginDisabled(!player);
     if (ImGui::Button(arrow ? u8"더미로 화살 발사" : u8"더미로 구 발사") && player)
     {
