@@ -49,7 +49,7 @@ namespace
             for (const PARS::FootstepTarget& candidate : step.candidates)
             {
                 if (candidate.recovery.status == PARS::FootstepRecoveryStatus::Preview ||
-                    candidate.recovery.normalReach.radius > 0)
+                    !candidate.recovery.reachable[NormalModeIndex].empty())
                 {
                     return &candidate.recovery;
                 }
@@ -57,7 +57,7 @@ namespace
             return nullptr;
         }
         const PARS::FootstepRecoverySnapshot& recovery = step.candidates[step.requestedFoot].recovery;
-        return recovery.status != PARS::FootstepRecoveryStatus::Unavailable || recovery.normalReach.radius > 0 ?
+        return recovery.status != PARS::FootstepRecoveryStatus::Unavailable || !recovery.reachable[NormalModeIndex].empty() ?
             &recovery : nullptr;
     }
 
@@ -94,8 +94,7 @@ namespace
     void AppendVisibleRecoveryRegions(std::vector<Primitive>& primitives, const PARS::FootstepRecoverySnapshot& recovery,
         float captureLift, float reachLift, bool includeCrossReach)
     {
-        // 검정은 고관절 도달 원에서 지지발 쪽 최소 간격을 제외한 범위다.
-        AppendRegion(primitives, recovery.normalReach.BuildPolygon(), RecoveryModeColors[NormalModeIndex], reachLift);
+        AppendRegion(primitives, recovery.reachable[NormalModeIndex], RecoveryModeColors[NormalModeIndex], reachLift);
         for (const PARS::FootstepPolygon& piece : recovery.capture)
         {
             AppendRegion(primitives, piece, RecoveryCaptureColor, captureLift);
@@ -1482,7 +1481,8 @@ namespace
             ImGui::Checkbox(u8"회복 영역으로 일반 / 교차 선택", &settings.recovery.enabled);
             if (settings.recovery.enabled)
             {
-                ImGui::TextWrapped(u8"검정은 고관절과 다리 길이로 닿는 범위에서 지지발 옆 최소 간격을 제외한 영역입니다. 실제 착지점에는 최대 보폭과 자세 검사를 적용합니다.");
+                ImGui::TextWrapped(u8"검정은 다리가 닿는 곳 중 이동발 출발점에서 %.0f cm 이내이고 지지발과 최소 간격이 확보되는 일반 딛기 영역입니다.",
+                    settings.maximumStepLength * 100.0f);
                 int maximumSteps = static_cast<int>(settings.recovery.maximumSteps);
                 if (ImGui::SliderInt(u8"회복 예측 최대 발딛기 수", &maximumSteps, 1, 3))
                 {

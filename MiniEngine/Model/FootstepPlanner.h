@@ -32,7 +32,7 @@ namespace PARS
         float landingPredictionTime = .4f;
         float stanceScale = 1.7f;
         float minimumStanceWidthRatio = .0f;
-        float maximumStepLength = .70f; // 각 발 명령의 출발점에서 허용하는 최대 이동 거리(m)
+        float maximumStepLength = DefaultMaximumStepLength; // 각 발 명령의 출발점에서 허용하는 최대 이동 거리(m)
         float crossingOffset = .3f;
         float liftHeightScale = .20f;
         float backwardLiftTimeRatio = 1.25f; // 완전히 뒤로 디딜 때 상승 시간과 하강 시간의 비

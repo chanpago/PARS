@@ -10,6 +10,7 @@
 namespace PARS
 {
     using FootstepPolygon = std::vector<physx::PxVec3>;
+    constexpr float DefaultMaximumStepLength = .70f; // 이동발 출발점 기준 최대 보폭(m)
 
     // 실제 발바닥 사각형과 회복 영역의 발바닥 다각형에 같은 투영 폭을 사용한다.
     template <typename Corners>
@@ -149,7 +150,7 @@ namespace PARS
         physx::PxVec3 stepOrigin{0};
         float legLength = 0;
         float minimumWidth = 0;
-        float maximumDistance = 1;
+        float maximumDistance = DefaultMaximumStepLength;
         bool available = false;
     };
 
@@ -188,9 +189,6 @@ namespace PARS
 
     struct FootstepNormalReach
     {
-    public:
-        FootstepPolygon BuildPolygon() const;
-
     public:
         physx::PxVec3 center{0};
         float radius = 0;
