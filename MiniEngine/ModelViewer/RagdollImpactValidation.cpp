@@ -2053,23 +2053,29 @@ namespace
             check(player.SetActorLocation(eye - Vector3(0, .15f, 0)) && test.FireAimed(player, eye, target - eye),
                 "Fire from the live aim and projectile path");
         };
-        const std::function<void(int)> fireAtBody = [&](int body) -> void
+        const std::function<Vector3(int)> bodyCenter = [&](int body) -> Vector3
         {
             PxGeometryHolder geometry;
             PxTransform inBone;
             PxTransform pose;
             check(ragdoll.GetBodyCollisionShape(body, geometry, inBone, pose), "Locate the current body collider");
+            return Vector3(pose.p.x, pose.p.y, pose.p.z);
+        };
+        const std::function<void(int)> fireAtBody = [&](int body) -> void
+        {
             const Vector3 shoulders = Vector3(ragdoll.GetBoneWorld(rightArm).GetW()) - Vector3(ragdoll.GetBoneWorld(leftArm).GetW());
             const Vector3 right = Normalize(Vector3(shoulders.GetX(), 0, shoulders.GetZ()));
             const Vector3 outward = body == head ? Vector3(kYUnitVector) : body == thigh ? -right : Cross(Vector3(kYUnitVector), right);
-            fire(Vector3(pose.p.x, pose.p.y, pose.p.z), outward);
+            fire(bodyCenter(body), outward);
         };
-        const std::function<void(int, int)> expectArrow = [&](int body, int expectedHealth) -> void
+        const std::function<Vector3(int, int)> expectArrow = [&](int body, int expectedHealth) -> Vector3
         {
             const PxRigidDynamic* projectile = test.GetProjectiles().back();
             const PhysicsProjectileAttachment* hit = nullptr;
+            PxVec3 velocityBeforeContact(0);
             for (int frame = 0; frame < 60 && !hit; ++frame)
             {
+                velocityBeforeContact = projectile->getLinearVelocity();
                 tick(1);
                 hit = world.GetPhysicsWorld()->GetProjectileAttachment(*projectile);
             }
@@ -2077,6 +2083,28 @@ namespace
             check(hit && (body < 0 ? hit->targetOwner != &dummy :
                 hit->targetOwner == &dummy && hit->targetName == fixture.bodies[body].bone), "Arrow attaches to the expected target");
             check(test.GetDummyHealth() == expectedHealth, "Apply the configured damage once to the target dummy");
+            const PxVec3 direction = velocityBeforeContact.getNormalized();
+            report << "flight_direction=" << direction.x << " " << direction.y << " " << direction.z << std::endl;
+            return Vector3(direction.x, direction.y, direction.z);
+        };
+        const std::function<void(Vector3)> checkEntryImpulse = [&](Vector3 expected) -> void
+        {
+            // 아티큘레이션에서는 솔버가 다음 접촉을 풀기 전 입력 단계만으로 전신 운동량 변화를 읽을 수 있다.
+            if (!ragdoll.UsesArticulation())
+            {
+                return;
+            }
+            Vector3 center(kZero);
+            float mass = 0.0f;
+            Vector3 before(kZero);
+            check(ragdoll.GetCenterOfMass(center, mass) && ragdoll.GetCenterOfMassVelocity(before), "Read the initial dummy momentum");
+            dummy.ApplyPhysicsInputs(dt);
+            Vector3 after(kZero);
+            check(ragdoll.GetCenterOfMassVelocity(after), "Read the momentum after applying physics inputs");
+            const Vector3 impulse = (after - before) * mass;
+            report << "dying_impulse_ns=" << static_cast<float>(impulse.GetX()) << " " << static_cast<float>(impulse.GetY())
+                << " " << static_cast<float>(impulse.GetZ()) << std::endl;
+            check(static_cast<float>(Length(impulse - expected)) < .01f, "Apply the expected horizontal dying impulse with zero vertical momentum change");
         };
 
         tick(20);
@@ -2105,11 +2133,7 @@ namespace
         expectArrow(-1, 100);
 
         check(test.Reset(), "Restore the idle receiver for close-range obstruction checks");
-        PxGeometryHolder thighShape;
-        PxTransform inBone;
-        PxTransform thighPose;
-        check(ragdoll.GetBodyCollisionShape(thigh, thighShape, inBone, thighPose), "Locate the animated thigh collider");
-        const Vector3 thighCenter(thighPose.p.x, thighPose.p.y, thighPose.p.z);
+        const Vector3 thighCenter = bodyCenter(thigh);
         check(player.SetActorLocation(thighCenter - right * .5f - up * .15f) &&
             !test.FireAimed(player, thighCenter + right * 1.5f, right) && test.GetProjectiles().empty(),
             "A nearby animated thigh blocks the launch toward a distant aim point");
@@ -2121,6 +2145,7 @@ namespace
         check(blocked, "A nearby wall blocks the arrow before it spawns");
         fireAtBody(thigh);
         expectArrow(thigh, 75);
+        checkEntryImpulse(Vector3(kZero));
         world.Tick(4.0f * dt);
         tick(12);
         check(test.GetDummyHealth() == 75, "A lodged arrow and batched steps do not repeat the damage");
@@ -2128,7 +2153,9 @@ namespace
             ragdoll.GetPelvisHeightSupportScale() == 1.0f && ragdoll.GetPelvisRotationSupportScale() == 1.0f,
             "A nonlethal hit preserves joint and pelvis support strength");
         fireAtBody(head);
-        expectArrow(head, 0);
+        const Vector3 headDirection = expectArrow(head, 0);
+        check(static_cast<float>(headDirection.GetY()) < -.99999f, "The lethal arrow travels straight down at the head");
+        checkEntryImpulse(Vector3(kZero));
         check(dummy.GetLifeState() == CharacterLifeState::Dying && ragdoll.GetJointPdScale() == 1.0f &&
             ragdoll.GetPelvisHeightSupportScale() == 1.0f && ragdoll.GetPelvisRotationSupportScale() == 1.0f,
             "The lethal hit starts the dying fades at full strength");
@@ -2178,14 +2205,33 @@ namespace
         check(animation.PlayAnimation(fall.clipIndex, false) && mesh.IsFollowingFallingAnimation(),
             "The living dummy can follow a registered fall clip before the lethal hit");
         fireAtBody(chest);
-        expectArrow(chest, 0);
+        Vector3 chestDirection = expectArrow(chest, 0);
+        chestDirection.SetY(0.0f);
+        checkEntryImpulse(Normalize(chestDirection) * 30.0f);
+        checkEntryImpulse(Vector3(kZero));
         tick(1);
         check(animation.GetCurrentAnimationIndex() == UINT32_MAX && !animation.IsPlaying() && mesh.IsActiveRagdoll(),
             "A lethal hit hands an existing fall clip over to the physical pose");
 
+        check(test.Reset(), "Reset the receiver for a lethal hit in kinematic mode");
+        mesh.SetAutomaticRagdoll(false);
+        tick(20);
+        fire(bodyCenter(head), Normalize(Vector3(1, 1, 1)));
+        Vector3 kinematicHitDirection = expectArrow(head, 0);
+        const float verticalDirection = static_cast<float>(kinematicHitDirection.GetY());
+        check(verticalDirection < -.5f && verticalDirection > -.7f, "The lethal arrow hits the kinematic dummy at a downward angle");
+        check(!ragdoll.IsSimulating(), "Record the lethal hit before switching to simulation");
+        dummy.ApplyPhysicsInputs(dt);
+        dummy.FixedTick(dt);
+        check(mesh.IsActiveRagdoll(), "Dying activates the kinematic receiver");
+        kinematicHitDirection.SetY(0.0f);
+        checkEntryImpulse(Normalize(kinematicHitDirection) * 30.0f);
+        checkEntryImpulse(Vector3(kZero));
+
         check(test.Reset() && test.SetProjectileSettings(ImpactProjectileType::Sphere, arrow), "Prepare a sphere control");
         tick(20);
-        fireAtBody(head);
+        // 짧은 구 발사 거리에서 사수의 다리가 발사선에 걸리지 않게 옆에서 머리를 조준한다.
+        fire(bodyCenter(head), right);
         bool sphereHit = false;
         for (int frame = 0; frame < 60 && !sphereHit; ++frame)
         {
