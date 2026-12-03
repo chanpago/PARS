@@ -101,15 +101,23 @@ std::vector<float> Ragdoll::ComputeSupportGeneralizedForce()
         }
 
         float verticalForce = weight * m_SupportLoads.fractions[side];
+        PxVec3 frictionForce(0);
+        PxVec3 frictionTorque(0);
         if (supports == 1 && std::isfinite(contact.measuredStanceForce) && contact.measuredStanceForce >= 0.0f)
         {
             verticalForce = contact.maximumLoadFraction < 1.0f ?
                 (std::min)(verticalForce, contact.measuredStanceForce) : contact.measuredStanceForce;
+            if (contact.measuredStanceForce > 0.0f && contact.measuredFrictionForce.isFinite() && contact.measuredFrictionTorque.isFinite())
+            {
+                const float scale = verticalForce / contact.measuredStanceForce;
+                frictionForce = contact.measuredFrictionForce * scale;
+                frictionTorque = contact.measuredFrictionTorque * scale;
+            }
         }
-        const PxVec3 force = contact.normal * (verticalForce / contact.normal.y);
-
+        const PxVec3 force = contact.normal * (verticalForce / contact.normal.y) + frictionForce;
         const PxVec3 centerOfMass = (body.getGlobalPose() * body.getCMassLocalPose()).p;
-        const PxVec3 torque = (contact.position - centerOfMass).cross(force);
+        // 접촉 위치를 발 바디의 질량중심으로 옮기고, 분산된 마찰 앵커 자체의 모멘트도 포함한다.
+        const PxVec3 torque = (contact.position - centerOfMass).cross(force) + frictionTorque;
 
         m_SupportLoads.forces[side] = force;
         if (weight > 0 && std::isfinite(contact.ankleDriveBoost))

@@ -13,6 +13,8 @@ using namespace physx;
 
 namespace
 {
+    constexpr float MinimumGroundNormalY = .70710678f;
+
     template<class T>
     void Release(T*& object)
     {
@@ -157,6 +159,39 @@ void PhysicsWorld::SweepCharacterCapsule(const PxTransform& pose, float radius, 
         PxQueryFilterData(PxQueryFlag::eDYNAMIC | PxQueryFlag::ePREFILTER | PxQueryFlag::eNO_BLOCK), &filter);
 }
 
+void PhysicsWorld::ContactPair::ReadGroundFriction(const PxContactPair& pair)
+{
+    groundFriction = {};
+    if (points.empty() || !points.front().position.isFinite())
+    {
+        return;
+    }
+    // 접촉 보고 버퍼가 유효한 동안 같은 지지면의 마찰 앵커들을 힘과 모멘트로 합친다.
+    PxFrictionAnchorStreamIterator anchors(pair.contactPatches, pair.frictionPatches, pair.patchCount);
+    while (anchors.hasNextPatch())
+    {
+        anchors.nextPatch();
+        const float normalY = anchors.getNormal().y;
+        if (!std::isfinite(normalY) || std::abs(normalY) < MinimumGroundNormalY)
+        {
+            continue;
+        }
+        const size_t side = normalY > 0 ? 0 : 1;
+        PhysicsGroundFrictionImpulse& friction = groundFriction[side];
+        while (anchors.hasNextFrictionAnchor())
+        {
+            anchors.nextFrictionAnchor();
+            const PxVec3& position = anchors.getPosition();
+            const PxVec3 impulse = side == 0 ? anchors.getImpulse() : -anchors.getImpulse();
+            if (position.isFinite() && impulse.isFinite())
+            {
+                friction.linear += impulse;
+                friction.angular += (position - points.front().position).cross(impulse);
+            }
+        }
+    }
+}
+
 void PhysicsWorld::onContact(const PxContactPairHeader& header, const PxContactPair* pairs, PxU32 count)
 {
     const PxContactPairVelocity* beforeContact = nullptr;
@@ -203,6 +238,7 @@ void PhysicsWorld::onContact(const PxContactPairHeader& header, const PxContactP
         cached->points.resize(pair.contactCount);
         const PxU32 extracted = pair.extractContacts(cached->points.data(), pair.contactCount);
         cached->points.resize(extracted);
+        cached->ReadGroundFriction(pair);
         if (cached->clockRevision != m_ClockRevision)
         {
             cached->firstImpulseStep = 0;
@@ -650,6 +686,7 @@ bool PhysicsWorld::GetGroundContact(const PxRigidActor& body, PhysicsGroundConta
     {
         return false;
     }
+    const PxVec3 bodyPosition = body.getGlobalPose().p;
     for (const PhysicsWorld::ContactPair& pair : m_Contacts)
     {
         const int side = pair.actors[0] == &body ? 0 : pair.actors[1] == &body ? 1 : -1;
@@ -670,11 +707,12 @@ bool PhysicsWorld::GetGroundContact(const PxRigidActor& body, PhysicsGroundConta
         {
             continue;
         }
+        const uint32_t previousPointCount = contact.pointCount;
         for (const physx::PxContactPairPoint& point : pair.points)
         {
             const PxVec3 normal = side == 0 ? point.normal : -point.normal;
             // 이동 캡슐과 같은 45도 기준으로 벽을 제외한다. 접촉 오프셋 안의 근접만으로는 지지가 아니다.
-            if (point.position.isFinite() && normal.isFinite() && normal.y >= .70710678f &&
+            if (point.position.isFinite() && normal.isFinite() && normal.y >= MinimumGroundNormalY &&
                 (point.separation <= 0 || point.impulse.dot(point.normal) > 0))
             {
                 contact.position += point.position;
@@ -683,6 +721,13 @@ bool PhysicsWorld::GetGroundContact(const PxRigidActor& body, PhysicsGroundConta
                 contact.normalImpulse += physx::PxMax(0.0f, point.impulse.dot(point.normal));
             }
         }
+        if (contact.pointCount > previousPointCount && pair.completedStep == m_StepCount &&
+            pair.clockRevision == m_ClockRevision && pair.points.front().position.isFinite())
+        {
+            const PhysicsGroundFrictionImpulse& friction = pair.groundFriction[side];
+            contact.friction.linear += friction.linear;
+            contact.friction.angular += friction.angular + (pair.points.front().position - bodyPosition).cross(friction.linear);
+        }
     }
     if (contact.pointCount == 0)
     {
@@ -690,6 +735,7 @@ bool PhysicsWorld::GetGroundContact(const PxRigidActor& body, PhysicsGroundConta
     }
     contact.position /= float(contact.pointCount);
     contact.normal.normalize();
+    contact.friction.angular -= (contact.position - bodyPosition).cross(contact.friction.linear);
     return true;
 }
 
