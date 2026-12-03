@@ -392,7 +392,7 @@ private:
     void DrawMapOverlays();
     bool ResetMapCharacter(bool resetAnimation = false);
     void LoadFootDebugDisplaySettings(const std::wstring& path);
-    void SaveFootDebugDisplaySettings();
+    bool SaveFootDebugDisplaySettings();
 #endif
 
 public:
@@ -1279,10 +1279,10 @@ void ModelViewer::LoadAnimationPreview(bool forceRebuild)
         }
         else
         {
-            m_ImpactTest->LoadDummySupportSettings(
-                m_DefaultPAPath.substr(0, impactDirectory + 1) + "DummySupport.settings.json");
+            m_ImpactTest->LoadDummySupportSettings(root + L"DummySupport.settings.json");
         }
     }
+    m_PlayerFootSoles.LoadProjectionSettings(root + L"PlayerSupport.settings.json", mesh);
     LoadFootDebugDisplaySettings(root + L"FootDebug.settings.json");
 #else
     SetPlayerFootDebugVisible(m_PlayerFootDebugVisible);
@@ -1377,10 +1377,10 @@ FootDebugDisplaySettings ModelViewer::GetFootDebugDisplaySettings() const
     return settings;
 }
 
-void ModelViewer::SaveFootDebugDisplaySettings()
+bool ModelViewer::SaveFootDebugDisplaySettings()
 {
     m_FootDebugSettings = GetFootDebugDisplaySettings();
-    m_FootDebugSettings.Save(m_FootDebugSettingsPath, m_FootDebugSettingsMessage);
+    return m_FootDebugSettings.Save(m_FootDebugSettingsPath, m_FootDebugSettingsMessage);
 }
 #endif
 
@@ -2290,7 +2290,10 @@ void ModelViewer::DrawCharacterAnimationTab()
                 }
                 if (previewReady && m_PlayerFootSoles.IsVisible())
                 {
-                    m_PlayerFootSoles.DrawUI(character->GetMesh());
+                    m_PlayerFootSoles.DrawUI(character->GetMesh(), [this]() -> bool
+                    {
+                        return SaveFootDebugDisplaySettings();
+                    });
                 }
                 ImGui::EndTabItem();
             }
@@ -2514,7 +2517,10 @@ void ModelViewer::DrawSettingsPanel()
                     }
                     else if (m_ImpactTest)
                     {
-                        m_ImpactTest->DrawUI(GetPreviewCharacter());
+                        m_ImpactTest->DrawUI(GetPreviewCharacter(), [this]() -> bool
+                        {
+                            return SaveFootDebugDisplaySettings();
+                        });
                     }
                     else
                     {

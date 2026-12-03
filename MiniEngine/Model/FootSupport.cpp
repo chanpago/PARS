@@ -118,12 +118,15 @@ bool PARS::FootSupport::Prepare(PARS::SkeletalMeshComponent& mesh)
     // 최초 준비, 모델·PA 교체 또는 발바닥 설정 초기화 요청에 따라 기본값을 만든다.
     // 다음 접촉 갱신에서도 이전 구성의 이력이 이어지지 않도록 한다.
     m_Feet = {};
-    m_Settings = {};
     m_ContactWorld = nullptr;
     const Vector3 up(kYUnitVector);
     bool found = false;
     for (size_t side = 0; side < m_Feet.size(); ++side)
     {
+        if (!m_CustomSoles[side])
+        {
+            m_Settings[side] = {};
+        }
         const int index = FindFootBody(*asset, FootNames[side]);
         if (index < 0 || size_t(index) >= ragdoll.GetBodyCount() || size_t(index) >= ragdoll.GetBoneNodes().size())
         {
@@ -221,8 +224,11 @@ bool PARS::FootSupport::Prepare(PARS::SkeletalMeshComponent& mesh)
         sole.soleInBody = Invert(body) * Matrix4(right, up, forward, center);
 
         // PA 형상의 좌우·앞뒤 반범위로 레이 투영용 사각형의 기본 크기를 정한다.
-        m_Settings[side].halfWidth = Max(.005f, Extent(sole.source, body, right));
-        m_Settings[side].halfLength = Max(.005f, Extent(sole.source, body, forward));
+        if (!m_CustomSoles[side])
+        {
+            m_Settings[side].halfWidth = Max(.005f, Extent(sole.source, body, right));
+            m_Settings[side].halfLength = Max(.005f, Extent(sole.source, body, forward));
+        }
         found = true;
     }
     // 한쪽이라도 발바닥 정보를 준비했으면 성공이다. 각 다리의 본 연결·길이 유효성은 leg.available로 따로 구분한다.
@@ -240,7 +246,7 @@ void PARS::FootSupport::OnPhysicsAssetChanged(const PhysicsAsset& asset)
         const int index = sole.bodyIndex;
         if (index < 0 || size_t(index) >= asset.bodies.size() || !SameGeometry(asset.bodies[index], sole.source))
         {
-            ResetSoles();
+            m_Initialized = false;
             return;
         }
     }
@@ -249,7 +255,13 @@ void PARS::FootSupport::OnPhysicsAssetChanged(const PhysicsAsset& asset)
 void PARS::FootSupport::Reset()
 {
     m_Feet = {};
-    m_Settings = {};
+    for (size_t side = 0; side < m_Settings.size(); ++side)
+    {
+        if (!m_CustomSoles[side])
+        {
+            m_Settings[side] = {};
+        }
+    }
     m_Snapshot = {};
     m_Initialized = false;
     m_Contacts = {};

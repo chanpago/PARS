@@ -1,5 +1,6 @@
 ﻿#include "RagdollImpactTest.h"
 #include "GameFramework/Character.h"
+#include "FootProjectionSettings.h"
 #include "GameFramework/World.h"
 #include "LocomotionAnimInstance.h"
 #include "PhysicsDemo.h"
@@ -368,6 +369,10 @@ RagdollImpactTest::Dummy* RagdollImpactTest::SpawnDummy(const std::shared_ptr<co
         dummy->Destroy();
         return nullptr;
     }
+    if (!m_DummySupportSettingsPath.empty())
+    {
+        FootProjectionSettings::Load(m_DummySupportSettingsPath, mesh, m_DummySupportSettingsMessage);
+    }
     if (const Dummy* primary = FindDummy())
     {
         mesh.GetFootSupport().SetBufferScale(primary->GetMesh().GetFootSupport().GetBufferScale());
@@ -694,73 +699,42 @@ bool RagdollImpactTest::SaveImpactSettings(const Character& player)
     }
 }
 
-bool RagdollImpactTest::LoadDummySupportSettings(const std::string& path)
+bool RagdollImpactTest::LoadDummySupportSettings(const std::wstring& path, bool bufferOnly)
 {
     m_DummySupportSettingsPath = path;
-    try
+    Character* primary = GetDummy();
+    if (!primary)
     {
-        PARS::Character* dummy = GetDummy();
-        if (!dummy)
-        {
-            throw std::runtime_error(u8"설정을 적용할 더미가 없습니다.");
-        }
-        std::ifstream file(ImpactSettingsPath(path));
-        if (!file)
-        {
-            throw std::runtime_error(u8"더미 지지 설정 파일을 열 수 없습니다. 현재 배율을 유지합니다.");
-        }
-        nlohmann::json data;
-        file >> data;
-        if (data.at("version") != 1)
-        {
-            throw std::runtime_error(u8"지원하지 않는 더미 지지 설정 파일 버전입니다.");
-        }
-        const float scale = data.at("bufferDistanceScale").get<float>();
-        // 기존 범위 검증을 통과한 값만 적용해 불러오기 실패 시 현재 배율을 유지한다.
-        for (size_t index = 0; index < GetDummyCount(); ++index)
-        {
-            Character* target = GetDummy(index);
-            if (target && !target->GetMesh().GetFootSupport().SetBufferScale(scale))
-            {
-                throw std::runtime_error(u8"B 거리 배율은 1.01~10이어야 합니다.");
-            }
-        }
-        m_DummySupportSettingsMessage = u8"저장된 더미 B 배율을 불러왔습니다.";
-        return true;
-    }
-    catch (const std::exception& exception)
-    {
-        m_DummySupportSettingsMessage = u8"B 배율 불러오기 실패: " + std::string(exception.what());
+        m_DummySupportSettingsMessage = u8"설정을 적용할 더미가 없습니다.";
         return false;
     }
+    const bool loaded = bufferOnly ? FootProjectionSettings::Load(path, primary->GetMesh(), m_DummySupportSettingsMessage, true) :
+        m_FootSoles.LoadProjectionSettings(path, primary->GetMesh());
+    return loaded && LoadOtherDummySupportSettings(bufferOnly);
+}
+
+bool RagdollImpactTest::LoadOtherDummySupportSettings(bool bufferOnly)
+{
+    for (size_t index = 1; index < GetDummyCount(); ++index)
+    {
+        Character* target = GetDummy(index);
+        if (target && !FootProjectionSettings::Load(m_DummySupportSettingsPath, target->GetMesh(), m_DummySupportSettingsMessage, bufferOnly))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool RagdollImpactTest::SaveDummySupportSettings()
 {
-    try
+    const Character* dummy = GetDummy();
+    if (!dummy)
     {
-        const PARS::Character* dummy = GetDummy();
-        if (!dummy)
-        {
-            throw std::runtime_error(u8"설정을 저장할 더미가 없습니다.");
-        }
-        const float scale = dummy->GetMesh().GetFootSupport().GetBufferScale();
-        const nlohmann::json data = {{"version", 1}, {"bufferDistanceScale", scale}};
-        std::ofstream file(ImpactSettingsPath(m_DummySupportSettingsPath), std::ios::trunc);
-        file << data.dump(4) << '\n';
-        file.close();
-        if (!file)
-        {
-            throw std::runtime_error(u8"더미 지지 설정 파일에 저장할 수 없습니다.");
-        }
-        m_DummySupportSettingsMessage = u8"더미 B 배율을 저장했습니다. 다음 실행부터 자동으로 불러옵니다.";
-        return true;
-    }
-    catch (const std::exception& exception)
-    {
-        m_DummySupportSettingsMessage = u8"B 배율 저장 실패: " + std::string(exception.what());
+        m_DummySupportSettingsMessage = u8"설정을 저장할 더미가 없습니다.";
         return false;
     }
+    return FootProjectionSettings::Save(m_DummySupportSettingsPath, dummy->GetMesh(), m_DummySupportSettingsMessage, true);
 }
 
 void RagdollImpactTest::DrawDummySupportSettingsUI()
@@ -773,7 +747,7 @@ void RagdollImpactTest::DrawDummySupportSettingsUI()
     ImGui::SameLine();
     if (ImGui::Button(u8"B 배율 불러오기"))
     {
-        LoadDummySupportSettings(m_DummySupportSettingsPath);
+        LoadDummySupportSettings(m_DummySupportSettingsPath, true);
     }
     ImGui::EndDisabled();
     ImGui::TextWrapped("%s", u8"저장한 B 거리 배율은 다음 실행 시 더미에 자동 적용합니다.");
@@ -1254,7 +1228,7 @@ void RagdollImpactTest::DrawImpactSettingsUI(Character* player)
     ImGui::Text(u8"남은 발사체 %zu개", m_Shots.size());
 }
 
-void RagdollImpactTest::DrawUI(Character* player)
+void RagdollImpactTest::DrawUI(Character* player, const std::function<bool()>& saveFootDisplaySettings)
 {
     if (ImGui::BeginChild("DummyImpactSettings"))
     {
@@ -1337,10 +1311,14 @@ void RagdollImpactTest::DrawUI(Character* player)
         if (dummy && m_FootSoles.IsVisible())
         {
             ImGui::PushID("ImpactDummy");
-            m_FootSoles.DrawUI(dummy->GetMesh(), [this]() -> void
+            const bool saved = m_FootSoles.DrawUI(dummy->GetMesh(), saveFootDisplaySettings, [this]() -> void
             {
                 DrawDummySupportSettingsUI();
             });
+            if (saved)
+            {
+                LoadOtherDummySupportSettings(false);
+            }
             ImGui::PopID();
         }
     }

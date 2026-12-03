@@ -53,12 +53,12 @@ public:
     void ClearProjectiles();
     void Update();
     void ResumeSimulation();
-    void DrawUI(PARS::Character* player);
+    void DrawUI(PARS::Character* player, const std::function<bool()>& saveFootDisplaySettings);
     void DrawContactOverlay(const ImVec2& sceneOrigin, const ImVec2& sceneSize) const;
     bool LoadImpactSettings(PARS::Character& player, const std::string& path);
     bool SaveImpactSettings(const PARS::Character& player);
     void LoadBodyImpactSettings(PARS::Character& player, const std::string& path);
-    bool LoadDummySupportSettings(const std::string& path);
+    bool LoadDummySupportSettings(const std::wstring& path, bool bufferOnly = false);
     bool SaveDummySupportSettings();
     void BuildDebugOverlay(bool landingPlanOnly, std::vector<physx::PxDebugTriangle>& regions,
         std::vector<physx::PxDebugLine>& lines);
@@ -72,6 +72,7 @@ private:
     void DrawBodyImpactUI(PARS::Character* player);
     void DrawImpactSettingsUI(PARS::Character* player);
     void DrawDummySupportSettingsUI();
+    bool LoadOtherDummySupportSettings(bool bufferOnly);
     void BuildBodyImpactLines(std::vector<physx::PxDebugLine>& lines);
     bool FireAt(const PARS::Character& player, Math::Vector3 target, bool aimed = false);
 
@@ -150,7 +151,7 @@ private:
     std::string m_ImpactSettingsMessage;
     std::string m_BodyImpactPath;
     std::string m_BodyImpactMessage;
-    std::string m_DummySupportSettingsPath;
+    std::wstring m_DummySupportSettingsPath;
     std::string m_DummySupportSettingsMessage;
     std::string m_LegContactMessage;
     std::string m_PausedLegContactMessage;

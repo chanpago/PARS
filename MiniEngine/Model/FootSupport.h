@@ -135,6 +135,7 @@ namespace PARS
         // 발바닥 설정 초기화 후 다음 갱신에서 기준 정보를 다시 준비한다.
         void ResetSoles()
         {
+            m_CustomSoles = {};
             m_Initialized = false;
         }
 
@@ -151,6 +152,15 @@ namespace PARS
         FootSoleSettings& GetSoleSettings(size_t side)
         {
             return m_Settings.at(side);
+        }
+        const FootSoleSettings* GetConfiguredSole(size_t side) const
+        {
+            return m_CustomSoles.at(side) || (m_Initialized && m_Feet.at(side).bodyIndex >= 0) ? &m_Settings.at(side) : nullptr;
+        }
+        void SetSoleSettings(size_t side, const FootSoleSettings& settings)
+        {
+            m_Settings.at(side) = settings;
+            m_CustomSoles.at(side) = true;
         }
         float GetBufferScale() const
         {
@@ -188,6 +198,7 @@ namespace PARS
         int m_NextWarmupFoot = -1;
         float m_BufferScale = 2.0f;          // 제한 반경에 닿기 전까지 A에 적용하는 거리 배율
         float m_StandingPelvisHeight = 0;
+        std::array<bool, 2> m_CustomSoles{}; // 물리 바디를 다시 준비해도 복원할 사용자 발바닥 설정
         bool m_HasIdleReference = false;     // idle기준 자세를 저장했는지. 기준의 존재 여부
         bool m_Initialized = false;          // 발 지지 계산에 필요한 기본 정보를 준비했는지. prepare()에서 필요한 정보를 준비했는지 표현
         bool m_HasPendingImpact = false;

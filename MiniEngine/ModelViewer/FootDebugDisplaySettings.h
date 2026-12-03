@@ -2,6 +2,8 @@
 
 #include <string>
 
+bool WriteFootSettingsFile(const std::wstring& path, const std::string& contents);
+
 struct FootSoleDisplaySettings
 {
 public:

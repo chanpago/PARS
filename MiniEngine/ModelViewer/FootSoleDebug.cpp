@@ -1,5 +1,6 @@
 ﻿#include "FootSoleDebug.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "FootProjectionSettings.h"
 #include "PhysicsWorld.h"
 #include "imgui.h"
 #include <algorithm>
@@ -1700,7 +1701,7 @@ namespace
             {
                 continue;
             }
-            PARS::FootSoleSettings& settings = support.GetSoleSettings(side);
+            PARS::FootSoleSettings settings = support.GetSoleSettings(side);
             const PARS::FootContactSample& contact = foot.contact;
             ImGui::Text(u8"실제 접촉: %s / 지면 접촉점 %u개", !contact.hasSample ? u8"물리 스텝 대기" :
                 contact.grounded ? u8"지지 중" : u8"접촉 없음", contact.pointCount);
@@ -1723,13 +1724,18 @@ namespace
                 ImGui::TextUnformatted(u8"다리 본 연결 또는 기준 길이를 찾을 수 없습니다.");
             }
             float dimensions[] = {settings.halfWidth * 200, settings.halfLength * 200};
-            if (ImGui::DragFloat2(u8"폭 / 길이", dimensions, .1f, 1, 100, "%.1f cm", ImGuiSliderFlags_AlwaysClamp))
+            const bool resized = ImGui::DragFloat2(u8"폭 / 길이", dimensions, .1f, 1, 100, "%.1f cm", ImGuiSliderFlags_AlwaysClamp);
+            if (resized)
             {
                 settings.halfWidth = dimensions[0] * .005f;
                 settings.halfLength = dimensions[1] * .005f;
             }
-            ImGui::DragFloat3(u8"로컬 위치", &settings.offset.x, .001f, -.5f, .5f, "%.3f m", ImGuiSliderFlags_AlwaysClamp);
-            ImGui::DragFloat3(u8"로컬 회전", &settings.rotation.x, .5f, -180, 180, "%.1f deg", ImGuiSliderFlags_AlwaysClamp);
+            const bool moved = ImGui::DragFloat3(u8"로컬 위치", &settings.offset.x, .001f, -.5f, .5f, "%.3f m", ImGuiSliderFlags_AlwaysClamp);
+            const bool rotated = ImGui::DragFloat3(u8"로컬 회전", &settings.rotation.x, .5f, -180, 180, "%.1f deg", ImGuiSliderFlags_AlwaysClamp);
+            if (resized || moved || rotated)
+            {
+                support.SetSoleSettings(side, settings);
+            }
             unsigned count = 0;
             for (bool hit : foot.projected)
             {
@@ -1761,11 +1767,25 @@ void FootSoleDebug::DrawLandingCandidateToggle()
     }
 }
 
-void FootSoleDebug::DrawUI(PARS::SkeletalMeshComponent& mesh, const std::function<void()>& drawBufferSettings)
+bool FootSoleDebug::LoadProjectionSettings(const std::wstring& path, PARS::SkeletalMeshComponent& mesh)
+{
+    m_ProjectionSettingsPath = path;
+    return FootProjectionSettings::Load(path, mesh, m_ProjectionSettingsMessage);
+}
+
+bool FootSoleDebug::DrawUI(PARS::SkeletalMeshComponent& mesh, const std::function<bool()>& saveDisplaySettings,
+    const std::function<void()>& drawBufferSettings)
 {
     if (!ImGui::CollapsingHeader(u8"발바닥 / 지면 투영", ImGuiTreeNodeFlags_DefaultOpen))
     {
-        return;
+        return false;
+    }
+    ImGui::BeginDisabled(m_ProjectionSettingsPath.empty());
+    const bool saveRequested = ImGui::Button(u8"전체 설정 저장");
+    ImGui::EndDisabled();
+    if (!m_ProjectionSettingsMessage.empty())
+    {
+        ImGui::TextWrapped("%s", m_ProjectionSettingsMessage.c_str());
     }
     PARS::FootSupport& support = mesh.GetFootSupport();
     const PARS::FootSupportSnapshot& sample = support.GetSnapshot();
@@ -1866,4 +1886,14 @@ void FootSoleDebug::DrawUI(PARS::SkeletalMeshComponent& mesh, const std::functio
         ImGui::TreePop();
     }
     ImGui::Unindent();
+    if (saveRequested)
+    {
+        if (!saveDisplaySettings())
+        {
+            m_ProjectionSettingsMessage = u8"3D 표시 설정을 저장하지 못했습니다. 파일 쓰기 권한을 확인해 주세요.";
+            return false;
+        }
+        return FootProjectionSettings::Save(m_ProjectionSettingsPath, mesh, m_ProjectionSettingsMessage);
+    }
+    return false;
 }
