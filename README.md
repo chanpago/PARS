@@ -35,11 +35,9 @@ Microsoft MiniEngine을 확장한 **C++ · DirectX 12 · PhysX 5.6.1 · Dear ImG
 
 프로젝트의 목표, 기술적 접근과 주차별 진행 내용을 정리한 발표자료입니다.
 
-**[최종 발표자료](https://canva.link/26qup4t0l1h1wf5)**
-
-| 1주차 | 2주차 | 3주차 | 4주차 | 5주차 | 6주차 |
-| --- | --- | --- | --- | --- | --- |
-| [1주차 발표자료](https://www.canva.com/design/DAHYFBn98Zc/BCHxzDVSFVDVx0fE3fzTkA/edit) | [2주차 발표자료](https://canva.link/yow5q7gh7rrlmi0) | [3주차 발표자료](https://canva.link/fzt4crcfri8y5z5) | [4주차 발표자료](https://canva.link/18hwphk0quld8vq) | [5주차 발표자료](https://canva.link/dzdkvjx6ccbscot) | [6주차 발표자료](https://canva.link/pbej0sv3bg1hyfz) |
+| 1주차 | 2주차 | 3주차 | 4주차 | 5주차 | 6주차 | 🏁 최종 발표 |
+| --- | --- | --- | --- | --- | --- | :---: |
+| [1주차 발표자료](https://www.canva.com/design/DAHYFBn98Zc/BCHxzDVSFVDVx0fE3fzTkA/edit) | [2주차 발표자료](https://canva.link/yow5q7gh7rrlmi0) | [3주차 발표자료](https://canva.link/fzt4crcfri8y5z5) | [4주차 발표자료](https://canva.link/18hwphk0quld8vq) | [5주차 발표자료](https://canva.link/dzdkvjx6ccbscot) | [6주차 발표자료](https://canva.link/pbej0sv3bg1hyfz) | **[최종 발표자료](https://canva.link/26qup4t0l1h1wf5)** |
 
 <a id="build-and-run"></a>
 
