@@ -1,4 +1,5 @@
 ﻿#include "../Model/Ragdoll.h"
+#include <algorithm>
 #include <cstddef>
 #include "../Model/PhysicsPose.h"
 #include "../Core/PhysicsWorld.h"
@@ -168,6 +169,35 @@ void RunSupportAnkleDriveTests()
         std::abs(faded.damping / single.damping - .20f) < 1e-5f,
         "Both actual ankle PD gains fall to twenty percent of the loaded gains");
     check(ragdoll.SetJointPdScale(1.0f), "Restore full-body PD strength");
+
+    // 하중 작용점을 발목 앞에 두어 같은 자세에서도 0이 아닌 지지 토크를 읽는다.
+    contacts[0].position.z = .1f;
+    ragdoll.SetSupportContacts(contacts);
+    check(ragdoll.UpdateDriveTargets(pose, 0, error), "Apply the offset foot load");
+    PxArticulationCache* torqueCache = articulation->createCache();
+    check(torqueCache != nullptr, "Read the applied leg support torques");
+    articulation->copyInternalStateToCache(*torqueCache, PxArticulationCacheFlag::eFORCE);
+    const std::vector<float> fullTorques(torqueCache->jointForce, torqueCache->jointForce + articulation->getDofs());
+    check(std::any_of(fullTorques.begin(), fullTorques.end(), [](float torque) -> bool
+    {
+        return std::abs(torque) > .1f;
+    }), "The offset load produces a measurable leg torque");
+    const PxVec3 fullLoad = ragdoll.GetSupportLoads().forces[0];
+    for (const float scale : {.5f, 0.0f, 1.0f})
+    {
+        check(ragdoll.SetJointPdScale(scale) && ragdoll.SetPelvisHeightSupportScale(scale) &&
+            ragdoll.UpdateDriveTargets(pose, 0, error), "Fade and restore the active leg support");
+        articulation->copyInternalStateToCache(*torqueCache, PxArticulationCacheFlag::eFORCE);
+        for (size_t dof = 0; dof < fullTorques.size(); ++dof)
+        {
+            check(std::abs(torqueCache->jointForce[dof] - fullTorques[dof] * scale) < 1e-4f,
+                "Each applied leg torque follows the dying scale exactly once");
+        }
+        check((ragdoll.GetSupportLoads().forces[0] - fullLoad).magnitude() < 1e-5f,
+            "Fading leg torque preserves the input foot load");
+    }
+    torqueCache->release();
+    contacts[0].position.z = 0;
     contacts[0].ankleDriveBoost = 0;
     ragdoll.SetSupportContacts(contacts);
     check(ragdoll.UpdateDriveTargets(pose, 0, error), "Disable ankle gain");
@@ -821,6 +851,38 @@ namespace
                 Check(ragdoll.SetPelvisRotationSupportScale(1.0f) && ragdoll.SetRootSupported(true, error) && ragdoll.IsRootAxisSupported(0) &&
                         ragdoll.IsRootAxisSupported(2) && ragdoll.GetRootSupportWeight() == 1,
                     "Explicit manual support restores all root axes");
+                if (trial == 0)
+                {
+                    const PxU32 count = root->getNbConstraints();
+                    std::vector<PxConstraint*> constraints(count);
+                    root->getConstraints(constraints.data(), count);
+                    const PxD6Joint* motor = nullptr;
+                    for (PxConstraint* constraint : constraints)
+                    {
+                        PxU32 type = 0;
+                        PxJoint* joint = static_cast<PxJoint*>(constraint->getExternalReference(type));
+                        if (type == PxConstraintExtIDs::eJOINT && joint && joint->getName() &&
+                            std::strcmp(joint->getName(), "PelvisForceTorque") == 0)
+                        {
+                            motor = joint->is<PxD6Joint>();
+                            break;
+                        }
+                    }
+                    Check(motor != nullptr, "Find the external pelvis motor on the root");
+                    const PxD6JointDrive full = motor->getDrive(PxD6Drive::eY);
+                    Check(full.stiffness > 0 && full.damping > 0 && full.forceLimit > 0, "Pelvis height support starts active");
+                    for (const float scale : {.5f, 0.0f, 1.0f})
+                    {
+                        Check(ragdoll.SetPelvisHeightSupportScale(scale) && ragdoll.IsRootAxisSupported(1) == (scale > 0),
+                            "Fade and restore the supported vertical axis");
+                        const PxD6JointDrive vertical = motor->getDrive(PxD6Drive::eY);
+                        Check(vertical.stiffness == full.stiffness * scale && vertical.damping == full.damping * scale &&
+                            vertical.forceLimit == full.forceLimit * scale, "The Y motor gains and force limit follow the height fade");
+                        Check(motor->getDrive(PxD6Drive::eX).stiffness == full.stiffness &&
+                            motor->getDrive(PxD6Drive::eZ).stiffness == full.stiffness && ragdoll.IsRootAxisSupported(3),
+                            "Height fading preserves horizontal and rotational support");
+                    }
+                }
                 if (articulated)
                 {
                     Check(ragdoll.SetRootSupport(1, false, error), "Configure automatic support before leg mode");

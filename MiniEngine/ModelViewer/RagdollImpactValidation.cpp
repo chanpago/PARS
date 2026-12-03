@@ -2125,22 +2125,28 @@ namespace
         tick(12);
         check(test.GetDummyHealth() == 75, "A lodged arrow and batched steps do not repeat the damage");
         check(dummy.GetLifeState() == CharacterLifeState::Alive && ragdoll.GetJointPdScale() == 1.0f &&
-            ragdoll.GetPelvisRotationSupportScale() == 1.0f, "A nonlethal hit preserves both drive scales");
+            ragdoll.GetPelvisHeightSupportScale() == 1.0f && ragdoll.GetPelvisRotationSupportScale() == 1.0f,
+            "A nonlethal hit preserves joint and pelvis support strength");
         fireAtBody(head);
         expectArrow(head, 0);
         check(dummy.GetLifeState() == CharacterLifeState::Dying && ragdoll.GetJointPdScale() == 1.0f &&
-            ragdoll.GetPelvisRotationSupportScale() == 1.0f, "The lethal hit starts both fades at full strength");
+            ragdoll.GetPelvisHeightSupportScale() == 1.0f && ragdoll.GetPelvisRotationSupportScale() == 1.0f,
+            "The lethal hit starts the dying fades at full strength");
+        const float initialPelvisHeight = static_cast<float>(ragdoll.GetPosition().GetY());
+        report << "dying_entry_pelvis_y=" << initialPelvisHeight << std::endl;
         const std::function<void(int, float, float)> checkDyingPd = [&](int steps, float jointScale, float pelvisScale) -> void
         {
             tick(steps);
             const bool hasJointPd = jointScale > 0.0f;
             const PhysicsAnimationMode expectedMode = hasJointPd ? PhysicsAnimationMode::ActiveRagdoll : PhysicsAnimationMode::PassiveRagdoll;
-            report << "dying_pd=" << ragdoll.GetJointPdScale() << " pelvis_rotation=" << ragdoll.GetPelvisRotationSupportScale()
+            report << "dying_pd=" << ragdoll.GetJointPdScale() << " height_support=" << ragdoll.GetPelvisHeightSupportScale()
+                << " pelvis_rotation=" << ragdoll.GetPelvisRotationSupportScale() << " pelvis_y=" << static_cast<float>(ragdoll.GetPosition().GetY())
                 << " active=" << mesh.IsActiveRagdoll() << std::endl;
             check(mesh.GetPhysicsMode() == expectedMode && ragdoll.IsSimulating() && ragdoll.AreDrivesEnabled() == hasJointPd,
                 "The dying dummy stays active until joint PD reaches zero, then stays passive");
             check(ragdoll.IsFinite() &&
                 std::abs(ragdoll.GetJointPdScale() - jointScale) < 1e-5f &&
+                std::abs(ragdoll.GetPelvisHeightSupportScale() - jointScale) < 1e-5f &&
                 std::abs(ragdoll.GetPelvisRotationSupportScale() - pelvisScale) < 1e-5f, "The two dying fades follow their own durations");
             check(!mesh.IsFollowingFallingAnimation(), "A dying dummy falls without following a fall clip");
         };
@@ -2149,6 +2155,8 @@ namespace
         checkDyingPd(quarterSecondSteps, .90f, .50f);
         checkDyingPd(quarterSecondSteps, .80f, 0.0f);
         checkDyingPd(halfFadeSteps - 2 * quarterSecondSteps, .50f, 0.0f);
+        check(static_cast<float>(ragdoll.GetPosition().GetY()) < initialPelvisHeight - .05f,
+            "The physical pelvis drops before the passive transition");
         checkDyingPd(halfFadeSteps - 1, dt / 2.5f, 0.0f);
         checkDyingPd(1, 0.0f, 0.0f);
         checkDyingPd(60, 0.0f, 0.0f);
@@ -2158,7 +2166,8 @@ namespace
         check(animation.IsPlaying() && animation.GetAnimationName(animation.GetCurrentAnimationIndex()) == "Idle",
             "Reset resumes the idle animation after dying");
         check(dummy.GetLifeState() == CharacterLifeState::Alive && ragdoll.GetJointPdScale() == 1.0f &&
-            ragdoll.GetPelvisRotationSupportScale() == 1.0f, "Reset restores full joint and pelvis strength");
+            ragdoll.GetPelvisHeightSupportScale() == 1.0f && ragdoll.GetPelvisRotationSupportScale() == 1.0f,
+            "Reset restores full joint and pelvis strength");
         tick(20);
         fireAtBody(chest);
         expectArrow(chest, 50);

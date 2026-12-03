@@ -11,8 +11,10 @@ namespace PARS
             m_LifeState = state;
             m_DyingElapsed = 0.0;
             m_Mesh->SetImpactHandReachEnabled(true);
-            m_Mesh->GetRagdoll().SetJointPdScale(1.0f);
-            m_Mesh->GetRagdoll().SetPelvisRotationSupportScale(1.0f);
+            Ragdoll& ragdoll = m_Mesh->GetRagdoll();
+            ragdoll.SetJointPdScale(1.0f);
+            ragdoll.SetPelvisHeightSupportScale(1.0f);
+            ragdoll.SetPelvisRotationSupportScale(1.0f);
         }
     }
 
@@ -95,12 +97,12 @@ namespace PARS
             constexpr double jointFadeDuration = 2.5;
             constexpr double pelvisFadeDuration = 0.5;
             constexpr double handReachDuration = 2.0;
-            constexpr float finalScale = 0.0f;
             m_DyingElapsed = (std::min)(jointFadeDuration, m_DyingElapsed + deltaTime);
             const float jointRemaining = static_cast<float>(1.0 - m_DyingElapsed / jointFadeDuration);
             const float pelvisRemaining = static_cast<float>((std::max)(0.0, 1.0 - m_DyingElapsed / pelvisFadeDuration));
             Ragdoll& ragdoll = m_Mesh->GetRagdoll();
-            ragdoll.SetJointPdScale(finalScale + (1.0f - finalScale) * jointRemaining);
+            ragdoll.SetJointPdScale(jointRemaining);
+            ragdoll.SetPelvisHeightSupportScale(jointRemaining);
             ragdoll.SetPelvisRotationSupportScale(pelvisRemaining);
             m_Mesh->SetImpactHandReachEnabled(m_DyingElapsed < handReachDuration);
         }

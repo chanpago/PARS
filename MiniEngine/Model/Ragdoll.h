@@ -249,6 +249,12 @@ namespace PARS
         {
             return m_RootSupportWeight;
         }
+        // 다리 관절의 지지 보상과 골반 Y 모터에 공통으로 적용하는 출력 배율이다.
+        bool SetPelvisHeightSupportScale(float scale);
+        float GetPelvisHeightSupportScale() const
+        {
+            return m_PelvisHeightSupportScale;
+        }
         bool SetPelvisRotationSupportScale(float scale);
         float GetPelvisRotationSupportScale() const
         {
@@ -256,7 +262,7 @@ namespace PARS
         }
         bool IsRootAxisSupported(unsigned axis) const
         {
-            return IsRootSupported() && axis < 6 && !(axis == 1 && m_FootDrivenSupport) &&
+            return IsRootSupported() && axis < 6 && (axis != 1 || (!m_FootDrivenSupport && m_PelvisHeightSupportScale > 0.0f)) &&
                 (m_SupportHorizontal || (axis != 0 && axis != 2)) && (axis < 3 || m_PelvisRotationSupportScale > 0.0f);
         }
         float GetRootTargetHeight() const;
@@ -357,6 +363,7 @@ namespace PARS
         bool IsFinite() const;
 
     private:
+        static bool IsLowerBodyBone(const std::string& name);
         float GetJointDriveStrength(size_t jointIndex) const;
         float GetProjectilePelvisDriveScale() const;
 
@@ -404,6 +411,7 @@ namespace PARS
         int m_ArticulationRoot = -1;
         int m_SupportBody = -1;
         float m_RootSupportWeight = 0;
+        float m_PelvisHeightSupportScale = 1.0f;
         float m_PelvisRotationSupportScale = 1.0f;
         float m_JointPdScale = 1.0f;
         float m_ArmDriveStrength = 1.0f;

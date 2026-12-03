@@ -75,6 +75,7 @@ namespace PARS
         }
         std::vector<Math::Matrix4> stretch;
         candidate.SetJointPdScale(m_Ragdoll.GetJointPdScale());
+        candidate.SetPelvisHeightSupportScale(m_Ragdoll.GetPelvisHeightSupportScale());
         candidate.SetPelvisRotationSupportScale(m_Ragdoll.GetPelvisRotationSupportScale());
         if (IsRagdoll())
         {

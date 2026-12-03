@@ -198,19 +198,19 @@ namespace PARS
             });
             return lower.find("spine") != std::string::npos || lower.find("chest") != std::string::npos;
         }
+    }
 
-        bool IsLowerBody(const std::string& name)
+    bool Ragdoll::IsLowerBodyBone(const std::string& name)
+    {
+        std::string lower = name;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char value) -> char
         {
-            std::string lower = name;
-            std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char value) -> char
-            {
-                return static_cast<char>(std::tolower(value));
-            });
-            return lower.find("leg") != std::string::npos || lower.find("thigh") != std::string::npos ||
-                lower.find("calf") != std::string::npos || lower.find("knee") != std::string::npos ||
-                lower.find("foot") != std::string::npos || lower.find("ankle") != std::string::npos ||
-                lower.find("toe") != std::string::npos;
-        }
+            return static_cast<char>(std::tolower(value));
+        });
+        return lower.find("leg") != std::string::npos || lower.find("thigh") != std::string::npos ||
+            lower.find("calf") != std::string::npos || lower.find("knee") != std::string::npos ||
+            lower.find("foot") != std::string::npos || lower.find("ankle") != std::string::npos ||
+            lower.find("toe") != std::string::npos;
     }
 
     bool Ragdoll::IsPrimaryProjectileHit(const RagdollBodyImpulse& hit, const std::vector<RagdollBodyImpulse>& impacts) const
@@ -836,7 +836,7 @@ namespace PARS
                 return true;
             }
             const std::string& bone = m_Asset.bodies[current].bone;
-            if (IsLowerBody(bone))
+            if (IsLowerBodyBone(bone))
             {
                 return false;
             }
