@@ -2134,7 +2134,8 @@ namespace
             "The lethal hit starts the dying fades at full strength");
         const float initialPelvisHeight = static_cast<float>(ragdoll.GetPosition().GetY());
         report << "dying_entry_pelvis_y=" << initialPelvisHeight << std::endl;
-        const std::function<void(int, float, float)> checkDyingPd = [&](int steps, float jointScale, float pelvisScale) -> void
+        const std::function<void(int, float, float, float)> checkDyingDrives =
+            [&](int steps, float jointScale, float heightScale, float rotationScale) -> void
         {
             tick(steps);
             const bool hasJointPd = jointScale > 0.0f;
@@ -2146,20 +2147,22 @@ namespace
                 "The dying dummy stays active until joint PD reaches zero, then stays passive");
             check(ragdoll.IsFinite() &&
                 std::abs(ragdoll.GetJointPdScale() - jointScale) < 1e-5f &&
-                std::abs(ragdoll.GetPelvisHeightSupportScale() - jointScale) < 1e-5f &&
-                std::abs(ragdoll.GetPelvisRotationSupportScale() - pelvisScale) < 1e-5f, "The two dying fades follow their own durations");
+                std::abs(ragdoll.GetPelvisHeightSupportScale() - heightScale) < 1e-5f &&
+                std::abs(ragdoll.GetPelvisRotationSupportScale() - rotationScale) < 1e-5f, "The dying drives follow their own fade durations");
             check(!mesh.IsFollowingFallingAnimation(), "A dying dummy falls without following a fall clip");
         };
         const int halfFadeSteps = static_cast<int>(std::lround(1.25f / dt));
+        const int oneSecondSteps = static_cast<int>(std::lround(1.0f / dt));
         const int quarterSecondSteps = static_cast<int>(std::lround(.25f / dt));
-        checkDyingPd(quarterSecondSteps, .90f, .50f);
-        checkDyingPd(quarterSecondSteps, .80f, 0.0f);
-        checkDyingPd(halfFadeSteps - 2 * quarterSecondSteps, .50f, 0.0f);
+        checkDyingDrives(quarterSecondSteps, .90f, .75f, .50f);
+        checkDyingDrives(quarterSecondSteps, .80f, .50f, 0.0f);
+        checkDyingDrives(oneSecondSteps - 2 * quarterSecondSteps, .60f, 0.0f, 0.0f);
+        checkDyingDrives(halfFadeSteps - oneSecondSteps, .50f, 0.0f, 0.0f);
         check(static_cast<float>(ragdoll.GetPosition().GetY()) < initialPelvisHeight - .05f,
             "The physical pelvis drops before the passive transition");
-        checkDyingPd(halfFadeSteps - 1, dt / 2.5f, 0.0f);
-        checkDyingPd(1, 0.0f, 0.0f);
-        checkDyingPd(60, 0.0f, 0.0f);
+        checkDyingDrives(halfFadeSteps - 1, dt / 2.5f, 0.0f, 0.0f);
+        checkDyingDrives(1, 0.0f, 0.0f, 0.0f);
+        checkDyingDrives(60, 0.0f, 0.0f, 0.0f);
 
         check(test.Reset() && test.GetDummyHealth() == 100, "Reset restores full health");
         AnimInstance& animation = mesh.GetAnimInstance();

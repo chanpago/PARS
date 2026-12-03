@@ -95,15 +95,17 @@ namespace PARS
         if (m_LifeState == CharacterLifeState::Dying)
         {
             constexpr double jointFadeDuration = 2.5;
-            constexpr double pelvisFadeDuration = 0.5;
+            constexpr double heightSupportFadeDuration = 1.0;
+            constexpr double rotationSupportFadeDuration = 0.5;
             constexpr double handReachDuration = 2.0;
             m_DyingElapsed = (std::min)(jointFadeDuration, m_DyingElapsed + deltaTime);
             const float jointRemaining = static_cast<float>(1.0 - m_DyingElapsed / jointFadeDuration);
-            const float pelvisRemaining = static_cast<float>((std::max)(0.0, 1.0 - m_DyingElapsed / pelvisFadeDuration));
+            const float heightRemaining = static_cast<float>((std::max)(0.0, 1.0 - m_DyingElapsed / heightSupportFadeDuration));
+            const float rotationRemaining = static_cast<float>((std::max)(0.0, 1.0 - m_DyingElapsed / rotationSupportFadeDuration));
             Ragdoll& ragdoll = m_Mesh->GetRagdoll();
             ragdoll.SetJointPdScale(jointRemaining);
-            ragdoll.SetPelvisHeightSupportScale(jointRemaining);
-            ragdoll.SetPelvisRotationSupportScale(pelvisRemaining);
+            ragdoll.SetPelvisHeightSupportScale(heightRemaining);
+            ragdoll.SetPelvisRotationSupportScale(rotationRemaining);
             m_Mesh->SetImpactHandReachEnabled(m_DyingElapsed < handReachDuration);
         }
         SyncRagdollMovement();
