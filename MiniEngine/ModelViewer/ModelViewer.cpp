@@ -265,6 +265,13 @@ namespace
     }
 
 #if defined(_M_X64)
+    void DrawMapShortcut(const char* key, const char* action)
+    {
+        ImGui::TextColored(ImVec4(.45f, .75f, .9f, 1.0f), "%s", key);
+        ImGui::SameLine(ImGui::GetStyle().WindowPadding.x + ImGui::CalcTextSize(u8"좌클릭").x + ImGui::GetStyle().ItemSpacing.x);
+        ImGui::TextUnformatted(action);
+    }
+
     bool IsAutomatedViewerRun()
     {
         const wchar_t* const reportOptions[] =
@@ -380,6 +387,7 @@ private:
 #if defined(_M_X64)
     bool EnterMap(PhysicsDemo::MapId map);
     void DrawMapSelection();
+    void DrawMapOverlays();
     bool ResetMapCharacter(bool resetAnimation = false);
     void LoadFootDebugDisplaySettings(const std::wstring& path);
     void SaveFootDebugDisplaySettings();
@@ -2533,6 +2541,75 @@ void ModelViewer::DrawSettingsPanel()
     ImGui::End();
 }
 
+#if defined(_M_X64)
+void ModelViewer::DrawMapOverlays()
+{
+    if (!m_PhysicsDemo || m_ShowLandingPlanOnly || (m_Comparison && m_Comparison->IsShowingScene()))
+    {
+        return;
+    }
+
+    const ImVec2 margin = ImGui::GetStyle().WindowPadding;
+    const ImVec2 topRight(m_SceneOrigin.x + m_SceneSize.x - margin.x, m_SceneOrigin.y + margin.y);
+    ImGui::SetNextWindowPos(topRight, ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(
+        (std::max)(1.0f, m_SceneSize.x - 2.0f * margin.x), (std::max)(1.0f, m_SceneSize.y - 2.0f * margin.y)));
+    ImGui::SetNextWindowBgAlpha(.84f);
+    constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
+        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoInputs;
+    if (ImGui::Begin("##MapShortcuts", nullptr, flags))
+    {
+        ImGui::TextUnformatted(u8"조작 안내");
+        ImGui::Separator();
+        ImGui::BeginDisabled((m_MeshViewer && m_MeshViewer->WantsInput()) || ImGui::GetIO().WantTextInput);
+        DrawMapShortcut("F", m_World.GetPhysicsTimeScale() < 1.0f ? u8"정상 속도로 복귀" : u8"슬로우 모션 (0.1배속)");
+        if (m_ImpactTest)
+        {
+            DrawMapShortcut("P", m_World.IsPhysicsPaused() ? u8"시뮬레이션 재개" : u8"일시정지");
+            DrawMapShortcut("G", u8"더미 리셋 · 발사체 제거");
+            DrawMapShortcut("T", m_ImpactTest->IsContactCheckEnabled() ? u8"다리 접촉 검사 끄기" : u8"다리 접촉 검사 켜기");
+        }
+        const PARS::PlayerController* player = GetPlayerController();
+        if (player)
+        {
+            if (m_ImpactTest && player->IsInputEnabled())
+            {
+                DrawMapShortcut("R", m_IsAiming ? u8"조준점으로 발사" : u8"더미를 향해 발사");
+            }
+            DrawMapShortcut("Tab", m_FreeCamera ? u8"캐릭터 조작으로 전환" : u8"자유 카메라로 전환");
+        }
+        ImGui::EndDisabled();
+        DrawMapShortcut(m_ViewportMouseCaptured ? "Esc" : u8"좌클릭",
+            m_ViewportMouseCaptured ? u8"커서 풀기" : u8"마우스로 시점 조작");
+    }
+    const ImVec2 guideSize = ImGui::GetWindowSize();
+    ImGui::End();
+
+    if (m_ContactOverlayVisible && m_ImpactTest)
+    {
+        // 접촉 디버그는 안내 왼쪽에 놓고, 장면이 좁으면 안내 아래에서 전체 너비로 표시한다.
+        ImVec2 contactOrigin = m_SceneOrigin;
+        ImVec2 contactSize = m_SceneSize;
+        const float leftWidth = m_SceneSize.x - guideSize.x - margin.x;
+        if (leftWidth >= guideSize.x)
+        {
+            contactSize.x = leftWidth;
+        }
+        else
+        {
+            const float offset = guideSize.y + margin.y;
+            contactOrigin.y += offset;
+            contactSize.y -= offset;
+        }
+        if (contactSize.y > 0.0f)
+        {
+            m_ImpactTest->DrawContactOverlay(contactOrigin, contactSize);
+        }
+    }
+}
+#endif
+
 void ModelViewer::RenderUI(GraphicsContext& context)
 {
 #if defined(_M_X64)
@@ -2541,10 +2618,7 @@ void ModelViewer::RenderUI(GraphicsContext& context)
         DrawMapSelection();
         return;
     }
-    if (!m_ShowLandingPlanOnly && m_ContactOverlayVisible && m_ImpactTest && !(m_Comparison && m_Comparison->IsShowingScene()))
-    {
-        m_ImpactTest->DrawContactOverlay(m_SceneOrigin, m_SceneSize);
-    }
+    DrawMapOverlays();
     if (m_IsAiming)
     {
         const ImVec2 center(m_SceneOrigin.x + m_SceneSize.x * .5f, m_SceneOrigin.y + m_SceneSize.y * .5f);
