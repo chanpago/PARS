@@ -168,24 +168,14 @@ namespace PARS
         return strength * scale * impactScale;
     }
 
-    bool Ragdoll::IsKneeFlexionReleased(const PhysicsConstraint& joint) const
+    void Ragdoll::SetPoseStiffnessEnabled(bool enabled)
     {
-        if (m_KneeFlexionStiffnessEnabled)
-        {
-            return false;
-        }
-        const std::string child = LowerBoneName(joint.childBone);
-        return (child == "leftleg" && LowerBoneName(joint.parentBone) == "leftupleg") ||
-            (child == "rightleg" && LowerBoneName(joint.parentBone) == "rightupleg");
-    }
-
-    void Ragdoll::SetKneeFlexionStiffnessEnabled(bool enabled)
-    {
-        if (m_KneeFlexionStiffnessEnabled == enabled)
+        if (m_PoseStiffnessEnabled == enabled)
         {
             return;
         }
-        m_KneeFlexionStiffnessEnabled = enabled;
+        m_PoseStiffnessEnabled = enabled;
+        ConfigureRootSupportDrives();
         if (m_DrivesEnabled)
         {
             SetDrivesEnabled(true);
@@ -366,9 +356,7 @@ namespace PARS
                 passiveViscosity = GetPassiveArmViscosity(child, pivot);
                 m_Joints[i]->setDriveVelocity(PxVec3(0), PxVec3(0), false);
             }
-            // SLERP는 세 축의 강성을 공유하므로 무릎 굽힘만 풀 때 같은 원본 게인을 축별로 적용한다.
-            const bool releaseKneeFlexion = !m_Articulation && m_DrivesEnabled && IsKneeFlexionReleased(data);
-            const bool useSlerp = data.useSlerpDrive && !releaseKneeFlexion;
+            const bool useSlerp = data.useSlerpDrive;
             const PxD6AngularDriveConfig::Enum mode = useSlerp ? PxD6AngularDriveConfig::eSLERP : PxD6AngularDriveConfig::eSWING_TWIST;
             if (!m_Articulation && m_Joints[i]->getAngularDriveConfig() != mode)
             {
@@ -381,13 +369,12 @@ namespace PARS
             m_Joints[i]->setAngularDriveConfig(mode);
             for (int axis = 0; axis < (useSlerp ? 1 : 3); ++axis)
             {
-                const PhysicsAngularDrive& drive = data.drives[data.useSlerpDrive ? 0 : axis];
+                const PhysicsAngularDrive& drive = data.drives[axis];
                 const bool on = !m_Articulation && m_DrivesEnabled && strength > 0 && Enabled(drive, motions[axis]);
                 PxD6JointDrive motor;
                 if (on)
                 {
-                    const float stiffness = releaseKneeFlexion && axes[axis] == PxD6Drive::eTWIST ?
-                        0.0f : drive.GetStiffness() * strength * m_JointPdScale;
+                    const float stiffness = GetPoseStiffness(drive.GetStiffness()) * strength * m_JointPdScale;
                     const float damping = drive.GetDamping() * std::sqrt(strength) * m_JointPdScale;
                     motor = PxD6JointDrive(stiffness, damping, drive.maxTorque * strength * m_JointPdScale, drive.useAcceleration);
                 }
@@ -938,7 +925,7 @@ namespace PARS
         }
         const float w = m_RootSupportWeight;
         // Scale gains and force capacity, never the world-space target position.
-        PxD6JointDrive position(mass * PelvisLinearFrequency * PelvisLinearFrequency * w,
+        PxD6JointDrive position(GetPoseStiffness(mass * PelvisLinearFrequency * PelvisLinearFrequency * w),
             2.0f * mass * PelvisLinearDampingRatio * PelvisLinearFrequency * w, mass * 60.0f * w, false);
         position.flags |= PxD6JointDriveFlag::eOUTPUT_FORCE;
         PxD6JointDrive vertical = position;
@@ -951,9 +938,10 @@ namespace PARS
         // Active articulations use the coupled mass-matrix PD in UpdateArticulationDrives.
         const float rotationWeight = w * GetProjectilePelvisDriveScale() * m_PelvisRotationSupportScale;
         const PxD6JointDrive rotation = m_Articulation ? (m_DrivesEnabled ? PxD6JointDrive() :
-            PxD6JointDrive(PelvisAngularFrequency * PelvisAngularFrequency * rotationWeight,
+            PxD6JointDrive(GetPoseStiffness(PelvisAngularFrequency * PelvisAngularFrequency * rotationWeight),
                 2.0f * PelvisAngularDampingRatio * PelvisAngularFrequency * rotationWeight, PX_MAX_F32 * rotationWeight, true)) :
-            PxD6JointDrive(mass * 200.0f * rotationWeight, mass * 10.0f * rotationWeight, mass * 20.0f * rotationWeight, false);
+            PxD6JointDrive(GetPoseStiffness(mass * 200.0f * rotationWeight), mass * 10.0f * rotationWeight,
+                mass * 20.0f * rotationWeight, false);
         m_SupportJoint->setDrive(PxD6Drive::eSLERP, rotation);
 #endif
     }

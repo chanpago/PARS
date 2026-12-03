@@ -490,7 +490,7 @@ namespace PARS
             }
             m_Standby->SetQueryOwner(m_QueryOwner, m_QueryOwnerIsCharacter);
             m_Standby->SetCollisionEnabled(m_CollisionEnabled);
-            m_Standby->SetKneeFlexionStiffnessEnabled(m_KneeFlexionStiffnessEnabled);
+            m_Standby->SetPoseStiffnessEnabled(m_PoseStiffnessEnabled);
             m_Standby->SetJointPdScale(m_JointPdScale);
             m_Standby->SetPelvisHeightSupportScale(m_PelvisHeightSupportScale);
             m_Standby->SetPelvisRotationSupportScale(m_PelvisRotationSupportScale);
@@ -521,7 +521,7 @@ namespace PARS
         }
         candidate.SetQueryOwner(m_QueryOwner, m_QueryOwnerIsCharacter);
         candidate.SetCollisionEnabled(m_CollisionEnabled);
-        candidate.SetKneeFlexionStiffnessEnabled(m_KneeFlexionStiffnessEnabled);
+        candidate.SetPoseStiffnessEnabled(m_PoseStiffnessEnabled);
         candidate.SetJointPdScale(m_JointPdScale);
         candidate.SetPelvisHeightSupportScale(m_PelvisHeightSupportScale);
         candidate.SetPelvisRotationSupportScale(m_PelvisRotationSupportScale);
@@ -723,7 +723,7 @@ namespace PARS
             // 활성 제어 중에는 아래 질량행렬 PD가 골반 회전을 담당한다. 두 PD를 중복 적용하지 않는다.
             const float rotationWeight = supportWeight * GetProjectilePelvisDriveScale() * m_PelvisRotationSupportScale;
             const PxD6JointDrive rotation = compensate ? PxD6JointDrive() :
-                PxD6JointDrive(PelvisAngularFrequency * PelvisAngularFrequency * rotationWeight,
+                PxD6JointDrive(GetPoseStiffness(PelvisAngularFrequency * PelvisAngularFrequency * rotationWeight),
                     2.0f * PelvisAngularDampingRatio * PelvisAngularFrequency * rotationWeight, PX_MAX_F32 * rotationWeight, true);
             m_SupportJoint->setDrive(PxD6Drive::eSLERP, rotation);
         }
@@ -736,7 +736,7 @@ namespace PARS
             const PxVec3 velocity = root->getAngularVelocity();
             // 발 기반 지지는 A~B에서도 골반 회전의 복원과 제동을 유지한다. 지지 해제 조건은 기존 경로에서 처리한다.
             const float rotationWeight = (m_FootDrivenSupport ? 1.0f : supportWeight) * GetProjectilePelvisDriveScale();
-            const float stiffness = PelvisAngularFrequency * PelvisAngularFrequency * rotationWeight;
+            const float stiffness = GetPoseStiffness(PelvisAngularFrequency * PelvisAngularFrequency * rotationWeight);
             const float damping = 2.0f * PelvisAngularDampingRatio * PelvisAngularFrequency * rotationWeight;
             const float denominator = 1.0f + damping * deltaTime + stiffness * deltaTime * deltaTime; // pd식 분모
             for (unsigned axis = 0; axis < 3; ++axis)
@@ -790,7 +790,7 @@ namespace PARS
                 {
                     const PhysicsAngularDrive& drive = data.drives[data.useSlerpDrive ? 0 : axis];
                     const bool driven = GetJointDriveStrength(i) > 0 && drive.enabled && drive.maxTorque > 0 &&
-                        (drive.GetStiffness() > 0 || drive.GetDamping() > 0);
+                        (GetPoseStiffness(drive.GetStiffness()) > 0 || drive.GetDamping() > 0);
                     if (motions[axis] != PhysicsJointMotion::Locked && !driven)
                     {
                         freeAxes.push_back(6 + m_ArticulationDofOffsets[i] + axis);
@@ -898,7 +898,6 @@ namespace PARS
             const PhysicsJointMotion motions[] = {data.twist, data.swingY, data.swingZ};
             const float strength = GetJointDriveStrength(i);
             const float woundStrength = GetWoundStrength(i);
-            const bool releaseKneeFlexion = IsKneeFlexionReleased(data);
             const float legSupportScale = m_PelvisHeightSupportScale < 1.0f && compensate && IsLowerBodyBone(data.childBone) ?
                 m_PelvisHeightSupportScale : 1.0f;
             float ankleDriveScale = 1.0f;
@@ -966,13 +965,8 @@ namespace PARS
                     stiffness = PxMax(stiffness, 6.0f * effectiveInertia * inverseTime * inverseTime);
                     damping = PxMax(damping, 4.0f * effectiveInertia * inverseTime);
                 }
-                // 무릎 굽힘축은 착지 보정 뒤에 강성만 풀어 각속도 감쇠를 유지한다.
-                if (releaseKneeFlexion && AngularAxes[axis] == PxArticulationAxis::eTWIST)
-                {
-                    stiffness = 0.0f;
-                }
-                // 자세 추종에는 착지 보정까지 반영한 뒤 별도의 관절 PD 배율을 적용한다.
-                const PxArticulationDrive motor(stiffness * m_JointPdScale, damping * m_JointPdScale,
+                // 착지 보정까지 반영한 뒤 전신의 자세 복원만 끄고 각속도 감쇠는 관절 배율을 따른다.
+                const PxArticulationDrive motor(GetPoseStiffness(stiffness) * m_JointPdScale, damping * m_JointPdScale,
                     remainingTorque * m_JointPdScale, PxArticulationDriveType::eFORCE);
 
                 // 앞서 계산한 관성과 각 축에 대한 pd 구동식으로 motor값에 저장하고 관절 PD모터가 목표(target)을 얼마나 강하게 따라갈지 설정하는 함수

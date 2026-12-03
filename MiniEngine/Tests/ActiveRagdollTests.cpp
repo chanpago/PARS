@@ -765,10 +765,11 @@ namespace
     {
         for (bool articulated : {false, true})
         {
-            constexpr std::array<float, 5> supportWeights{1.0f, .5f, 0.0f, 1.0f, 1.0f};
-            constexpr std::array<float, 5> rotationScales{1.0f, 1.0f, 1.0f, .5f, 0.0f};
-            std::array<float, 5> verticalSpeed{};
-            std::array<float, 5> angularSpeed{};
+            constexpr size_t noPoseStiffness = 5;
+            constexpr std::array<float, 6> supportWeights{1.0f, .5f, 0.0f, 1.0f, 1.0f, 1.0f};
+            constexpr std::array<float, 6> rotationScales{1.0f, 1.0f, 1.0f, .5f, 0.0f, 1.0f};
+            std::array<float, supportWeights.size()> verticalSpeed{};
+            std::array<float, supportWeights.size()> angularSpeed{};
             for (size_t trial = 0; trial < supportWeights.size(); ++trial)
             {
                 PhysicsWorld world;
@@ -834,6 +835,7 @@ namespace
                 Check(ragdoll.UpdateDriveTargets(target, 0, error) &&
                         (root->getGlobalPose().p - PxVec3(0, 3, 0)).magnitude() < 1e-7f,
                     "Weighted support does not teleport the root to its target");
+                ragdoll.SetPoseStiffnessEnabled(trial != noPoseStiffness);
                 Check(ragdoll.UpdateDriveTargets(target, 1.0f / 60, error), "Update weighted support target");
                 world.Step();
                 verticalSpeed[trial] = root->getLinearVelocity().y;
@@ -871,6 +873,14 @@ namespace
                     Check(motor != nullptr, "Find the external pelvis motor on the root");
                     const PxD6JointDrive full = motor->getDrive(PxD6Drive::eY);
                     Check(full.stiffness > 0 && full.damping > 0 && full.forceLimit > 0, "Pelvis height support starts active");
+                    ragdoll.SetPoseStiffnessEnabled(false);
+                    for (PxD6Drive::Enum axis : {PxD6Drive::eX, PxD6Drive::eY, PxD6Drive::eZ})
+                    {
+                        const PxD6JointDrive released = motor->getDrive(axis);
+                        Check(released.stiffness == 0.0f && released.damping == full.damping && released.forceLimit == full.forceLimit,
+                            "The root releases positional stiffness immediately on every axis and retains damping");
+                    }
+                    ragdoll.SetPoseStiffnessEnabled(true);
                     for (const float scale : {.5f, 0.0f, 1.0f})
                     {
                         Check(ragdoll.SetPelvisHeightSupportScale(scale) && ragdoll.IsRootAxisSupported(1) == (scale > 0),
@@ -912,6 +922,8 @@ namespace
             Check(angularSpeed[0] > angularSpeed[3] && angularSpeed[3] > .01f && angularSpeed[4] < 1e-5f &&
                 PxAbs(verticalSpeed[0] - verticalSpeed[3]) < 1e-5f && PxAbs(verticalSpeed[0] - verticalSpeed[4]) < 1e-5f,
                 "Fading only pelvis rotation removes the world torque while retaining vertical support");
+            Check(PxAbs(verticalSpeed[noPoseStiffness]) < 1e-5f && angularSpeed[noPoseStiffness] < 1e-5f,
+                "With full support and zero Kp a static position or orientation error cannot accelerate the pelvis");
         }
         std::puts("PASS: weighted D6/articulation Y and rotation support, free X/Z and release");
     }

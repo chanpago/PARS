@@ -210,7 +210,7 @@ namespace PARS
         {
             return m_JointPdScale;
         }
-        void SetKneeFlexionStiffnessEnabled(bool enabled);
+        void SetPoseStiffnessEnabled(bool enabled);
         bool SetArmDriveStrength(float strength);
         // 좌우 팔 배율과 임시 강도를 설정한다. -1은 사용자 기본 강도를 사용한다.
         bool SetArmDriveScales(const std::array<float, 2>& scales, float overrideStrength = -1.0f);
@@ -365,7 +365,10 @@ namespace PARS
 
     private:
         static bool IsLowerBodyBone(const std::string& name);
-        bool IsKneeFlexionReleased(const PhysicsConstraint& joint) const;
+        float GetPoseStiffness(float stiffness) const
+        {
+            return m_PoseStiffnessEnabled ? stiffness : 0.0f;
+        }
         float GetJointDriveStrength(size_t jointIndex) const;
         float GetProjectilePelvisDriveScale() const;
 
@@ -435,7 +438,7 @@ namespace PARS
         bool m_SweepKinematicTorso = false;
         bool m_Simulating = false;
         bool m_DrivesEnabled = false;
-        bool m_KneeFlexionStiffnessEnabled = true;
+        bool m_PoseStiffnessEnabled = true;
         bool m_HasDriveTargets = false;
         bool m_HasSupportTarget = false;
         bool m_SupportHorizontal = true;

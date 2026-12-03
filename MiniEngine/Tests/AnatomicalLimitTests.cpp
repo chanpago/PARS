@@ -13,7 +13,7 @@ namespace
     void Check(bool value, const char* message)
     { if (!value) { std::fprintf(stderr, "FAIL: %s\n", message); std::exit(1); } }
 
-    void CheckD6KneeFlexion(PhysicsWorld& physics, PhysicsAsset& pair, const std::vector<Matrix4>& bones, bool useSlerp)
+    void CheckD6PoseStiffness(PhysicsWorld& physics, PhysicsAsset& pair, const std::vector<Matrix4>& bones, bool useSlerp)
     {
         using namespace physx;
         PhysicsConstraint& knee = pair.constraints.front();
@@ -42,29 +42,25 @@ namespace
         PxD6Joint& d6 = *joint->is<PxD6Joint>();
         const PxVec3 targetVelocity(.3f, -.2f, .1f);
         d6.setDriveVelocity(PxVec3(0), targetVelocity, false);
-        runtime.SetKneeFlexionStiffnessEnabled(false);
         Check(runtime.SetJointPdScale(.6f), "Apply the dying joint gain");
-        const PxD6JointDrive bend = d6.getDrive(PxD6Drive::eTWIST);
-        Check(d6.getAngularDriveConfig() == PxD6AngularDriveConfig::eSWING_TWIST && bend.stiffness == 0.0f &&
-            std::abs(bend.damping - 6.0f) < 1e-4f, "Released D6 knee keeps its scaled flexion damping");
-        PxVec3 linear;
-        PxVec3 angular;
-        d6.getDriveVelocity(linear, angular);
-        Check(angular == (useSlerp ? -targetVelocity : targetVelocity), "The current velocity target keeps its physical direction");
-        const PxD6Drive::Enum swings[] = {PxD6Drive::eSWING1, PxD6Drive::eSWING2};
-        for (int axis = 0; axis < 2; ++axis)
+        const PxD6AngularDriveConfig::Enum mode = d6.getAngularDriveConfig();
+        const PxD6Drive::Enum axes[] = {PxD6Drive::eTWIST, PxD6Drive::eSWING1, PxD6Drive::eSWING2};
+        for (bool enabled : {false, true})
         {
-            const PhysicsAngularDrive& source = knee.drives[useSlerp ? 0 : axis + 1];
-            const PxD6JointDrive swing = d6.getDrive(swings[axis]);
-            Check(std::abs(swing.stiffness - .6f * source.stiffness) < 1e-4f &&
-                std::abs(swing.damping - .6f * source.damping) < 1e-4f, "D6 knee retains the lateral gains of its original mode");
+            runtime.SetPoseStiffnessEnabled(enabled);
+            for (int axis = 0; axis < (useSlerp ? 1 : 3); ++axis)
+            {
+                const PhysicsAngularDrive& source = knee.drives[axis];
+                const PxD6JointDrive motor = d6.getDrive(useSlerp ? PxD6Drive::eSLERP : axes[axis]);
+                const float stiffness = enabled ? .6f * source.stiffness : 0.0f;
+                Check(std::abs(motor.stiffness - stiffness) < 1e-4f && std::abs(motor.damping - .6f * source.damping) < 1e-4f,
+                    "Every D6 pose drive toggles stiffness while preserving scaled damping");
+            }
+            PxVec3 linear;
+            PxVec3 angular;
+            d6.getDriveVelocity(linear, angular);
+            Check(d6.getAngularDriveConfig() == mode && angular == targetVelocity, "Toggling stiffness preserves drive mode and velocity");
         }
-        runtime.SetKneeFlexionStiffnessEnabled(true);
-        const PxD6AngularDriveConfig::Enum originalMode = useSlerp ? PxD6AngularDriveConfig::eSLERP : PxD6AngularDriveConfig::eSWING_TWIST;
-        const PxD6JointDrive restored = d6.getDrive(useSlerp ? PxD6Drive::eSLERP : PxD6Drive::eTWIST);
-        d6.getDriveVelocity(linear, angular);
-        Check(d6.getAngularDriveConfig() == originalMode && std::abs(restored.stiffness - 60.0f) < 1e-4f && angular == targetVelocity,
-            "Restoring a D6 knee restores the original angular drive mode and flexion stiffness");
     }
 
     struct Fixture
@@ -219,9 +215,9 @@ void RunAnatomicalLimitTests()
         PhysicsAsset pair;
         pair.bodies = {asset.bodies[asset.FindBody(thigh)], asset.bodies[asset.FindBody(shin)]};
         pair.constraints = {asset.constraints[joint]};
-        CheckD6KneeFlexion(physics, pair, {world[rig.Find(thigh)], world[rig.Find(shin)]}, shin == "LeftLeg");
+        CheckD6PoseStiffness(physics, pair, {world[rig.Find(thigh)], world[rig.Find(shin)]}, shin == "LeftLeg");
     }
-    std::puts("PASS: dying knees release flexion stiffness and preserve damping, lateral gains and velocity in both D6 modes");
+    std::puts("PASS: all axes release and restore pose stiffness with damping and target velocity intact in both D6 modes");
     const Vector3 left(kXUnitVector), up(kYUnitVector), forward(kZUnitVector);
     for (float side : {1.0f, -1.0f})
     {

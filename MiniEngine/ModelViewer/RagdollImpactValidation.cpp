@@ -2106,7 +2106,7 @@ namespace
                 << " " << static_cast<float>(impulse.GetZ()) << std::endl;
             check(static_cast<float>(Length(impulse)) < .01f, "The dummy receives no additional whole-body impulse during physics input");
         };
-        const std::function<void(bool)> checkKneeDrives = [&](bool flexionReleased) -> void
+        const std::function<void(bool)> checkPoseDrives = [&](bool stiffnessEnabled) -> void
         {
             if (!ragdoll.UsesArticulation())
             {
@@ -2115,29 +2115,33 @@ namespace
             PxScene& scene = *test.GetProjectiles().back()->getScene();
             std::vector<PxArticulationReducedCoordinate*> articulations(scene.getNbArticulations());
             scene.getArticulations(articulations.data(), static_cast<PxU32>(articulations.size()));
-            size_t knees = 0;
+            size_t joints = 0;
+            size_t stiffAxes = 0;
+            size_t dampedAxes = 0;
             for (PxArticulationReducedCoordinate* articulation : articulations)
             {
                 std::vector<PxArticulationLink*> links(articulation->getNbLinks());
                 articulation->getLinks(links.data(), static_cast<PxU32>(links.size()));
                 for (PxArticulationLink* link : links)
                 {
-                    const char* name = link->getName();
-                    if (link->userData != &dummy || !name ||
-                        (std::strcmp(name, "mixamorig1:LeftLeg") != 0 && std::strcmp(name, "mixamorig1:RightLeg") != 0))
+                    const PxArticulationJointReducedCoordinate* joint = link->getInboundJoint();
+                    if (link->userData != &dummy || !joint)
                     {
                         continue;
                     }
-                    const PxArticulationJointReducedCoordinate& knee = *link->getInboundJoint();
-                    const PxArticulationDrive bend = knee.getDriveParams(PxArticulationAxis::eTWIST);
-                    check((flexionReleased ? bend.stiffness == 0.0f : bend.stiffness > 0.0f) && bend.damping > 0.0f &&
-                        knee.getDriveParams(PxArticulationAxis::eSWING1).stiffness > 0.0f &&
-                        knee.getDriveParams(PxArticulationAxis::eSWING2).stiffness > 0.0f,
-                        "Knee flexion stiffness follows life state while damping and lateral stiffness remain active");
-                    ++knees;
+                    for (PxArticulationAxis::Enum axis : {PxArticulationAxis::eTWIST, PxArticulationAxis::eSWING1, PxArticulationAxis::eSWING2})
+                    {
+                        const PxArticulationDrive drive = joint->getDriveParams(axis);
+                        stiffAxes += drive.stiffness != 0.0f;
+                        dampedAxes += drive.damping > 0.0f;
+                    }
+                    ++joints;
                 }
             }
-            check(knees == 2, "Inspect both knee drives on the struck dummy");
+            report << "pose_joints=" << joints << " stiff_axes=" << stiffAxes << " damped_axes=" << dampedAxes << std::endl;
+            check(joints > 0 && joints == ragdoll.GetJointCount(), "Inspect every skeletal joint on the struck dummy");
+            check(stiffAxes == (stiffnessEnabled ? dampedAxes : 0) && (dampedAxes > 0) == ragdoll.AreDrivesEnabled(),
+                "Every pose spring releases on death while joint damping follows the active phase");
         };
 
         tick(20);
@@ -2185,10 +2189,10 @@ namespace
         check(dummy.GetLifeState() == CharacterLifeState::Alive && ragdoll.GetJointPdScale() == 1.0f &&
             ragdoll.GetPelvisHeightSupportScale() == 1.0f && ragdoll.GetPelvisRotationSupportScale() == 1.0f,
             "A nonlethal hit preserves joint and pelvis support strength");
-        checkKneeDrives(false);
+        checkPoseDrives(true);
         fireAtBody(head);
         const Vector3 headDirection = expectArrow(head, 0);
-        checkKneeDrives(true);
+        checkPoseDrives(false);
         check(static_cast<float>(headDirection.GetY()) < -.99999f, "The lethal arrow travels straight down at the head");
         checkNoAddedImpulse();
         check(dummy.GetLifeState() == CharacterLifeState::Dying && ragdoll.GetJointPdScale() == 1.0f &&
@@ -2219,12 +2223,13 @@ namespace
         checkDyingDrives(quarterSecondSteps, .90f, .75f, .50f);
         checkDyingDrives(quarterSecondSteps, .80f, .50f, 0.0f);
         checkDyingDrives(oneSecondSteps - 2 * quarterSecondSteps, .60f, 0.0f, 0.0f);
-        checkKneeDrives(true);
+        checkPoseDrives(false);
         checkDyingDrives(halfFadeSteps - oneSecondSteps, .50f, 0.0f, 0.0f);
         check(static_cast<float>(ragdoll.GetPosition().GetY()) < initialPelvisHeight - .05f,
             "The physical pelvis drops before the passive transition");
         checkDyingDrives(halfFadeSteps - 1, dt / 2.5f, 0.0f, 0.0f);
         checkDyingDrives(1, 0.0f, 0.0f, 0.0f);
+        checkPoseDrives(false);
         checkDyingDrives(60, 0.0f, 0.0f, 0.0f);
 
         check(test.Reset() && test.GetDummyHealth() == 100, "Reset restores full health");
@@ -2237,7 +2242,7 @@ namespace
         tick(20);
         fireAtBody(chest);
         expectArrow(chest, 50);
-        checkKneeDrives(false);
+        checkPoseDrives(true);
         const MotionMatchResult fall = animation.FindImpactPoseMatch(MotionFrameUsage::ShoveFall);
         check(animation.PlayAnimation(fall.clipIndex, false) && mesh.IsFollowingFallingAnimation(),
             "The living dummy can follow a registered fall clip before the lethal hit");
@@ -2260,7 +2265,7 @@ namespace
         dummy.ApplyPhysicsInputs(dt);
         dummy.FixedTick(dt);
         check(mesh.IsActiveRagdoll(), "Dying activates the kinematic receiver");
-        checkKneeDrives(true);
+        checkPoseDrives(false);
         checkNoAddedImpulse();
 
         check(test.Reset() && test.SetProjectileSettings(ImpactProjectileType::Sphere, arrow), "Prepare a sphere control");
