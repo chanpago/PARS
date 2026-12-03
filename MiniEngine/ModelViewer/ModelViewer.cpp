@@ -2574,6 +2574,7 @@ void ModelViewer::DrawMapOverlays()
         ImGui::TextUnformatted(u8"조작 안내");
         ImGui::Separator();
         ImGui::BeginDisabled((m_MeshViewer && m_MeshViewer->WantsInput()) || ImGui::GetIO().WantTextInput);
+        DrawMapShortcut("Shift", u8"캐릭터 달리기");
         DrawMapShortcut("F", m_World.GetPhysicsTimeScale() < 1.0f ? u8"정상 속도로 복귀" : u8"슬로우 모션 (0.1배속)");
         if (m_ImpactTest)
         {
