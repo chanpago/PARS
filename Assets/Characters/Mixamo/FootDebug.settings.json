@@ -1,0 +1,31 @@
+{
+    "bodyImpactCapsule": false,
+    "contactOverlay": false,
+    "dummy": {
+        "buffer": true,
+        "centerOfMass": true,
+        "footstep": true,
+        "hull": true,
+        "landingCandidates": false,
+        "landingComClamp": true,
+        "landingFoot": true,
+        "rays": true,
+        "recoveryRegions": true,
+        "visible": true
+    },
+    "dummyFootState": true,
+    "movementCapsule": false,
+    "player": {
+        "buffer": true,
+        "centerOfMass": true,
+        "footstep": true,
+        "hull": true,
+        "landingCandidates": false,
+        "landingComClamp": true,
+        "landingFoot": true,
+        "rays": true,
+        "recoveryRegions": true,
+        "visible": false
+    },
+    "version": 1
+}

@@ -1,4 +1,69 @@
 {
+    "armDriveStrength": 1.0,
     "bufferDistanceScale": 2.859999895095825,
+    "fallingAnimation": true,
+    "footstep": {
+        "fallHeightRatio": 0.75,
+        "landingComClampEnabled": true,
+        "landingComClampHysteresisDegrees": 5.0,
+        "landingLockProgress": 0.8999999761581421,
+        "landingLoweringSpeed": 0.30000001192092896,
+        "maximumLandingLowering": 0.0,
+        "minimumLiftHeight": 0.029999999329447746,
+        "minimumStanceWidthRatio": 0.0,
+        "pathAvoidanceEnabled": false,
+        "preventCrossing": true,
+        "recovery": {
+            "backAngleDegrees": 30.0,
+            "enabled": true,
+            "frontAngleDegrees": 20.0,
+            "maximumSteps": 3,
+            "oneStepCaptureScale": 1.25,
+            "transferTime": 0.05000000074505806
+        },
+        "stepDuration": 0.1599999964237213
+    },
+    "horizontal": {
+        "dampingRatio": 1.0,
+        "enabled": true,
+        "frequency": 3.0,
+        "maximumAcceleration": 2.0
+    },
+    "soles": {
+        "left": {
+            "halfLength": 0.08427603542804718,
+            "halfWidth": 0.04202502220869064,
+            "offset": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "rotation": [
+                0.0,
+                0.0,
+                0.0
+            ]
+        },
+        "right": {
+            "halfLength": 0.08350919187068939,
+            "halfWidth": 0.038525644689798355,
+            "offset": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "rotation": [
+                0.0,
+                0.0,
+                0.0
+            ]
+        }
+    },
+    "standing": {
+        "ankleDriveBoost": 0.5,
+        "footTiltLimitDegrees": 5.0,
+        "footTiltLimitStartDegrees": 2.0,
+        "limitFootTilt": true
+    },
     "version": 1
 }
